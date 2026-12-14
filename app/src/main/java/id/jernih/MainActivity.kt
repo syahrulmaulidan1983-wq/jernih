@@ -124,8 +124,31 @@ class MainActivity : Activity(), wa.Events {
         setDataSource(this@MainActivity, u); val f = getFrameAtTime(0); release(); f
     }
 
+    private fun muatFoto(u: Uri): Bitmap {
+        val batas = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, batas) }
+        val k0 = minOf(1080f / batas.outWidth, 1920f / batas.outHeight)
+        var skala = 1
+        while (skala * 2 * k0 <= 1f) skala *= 2
+        val opsi = BitmapFactory.Options().apply { inSampleSize = skala }
+        val mentah = contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, opsi) }!!
+        val putar = try {
+            contentResolver.openInputStream(u)!!.use {
+                when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                    6 -> 90f
+                    3 -> 180f
+                    8 -> 270f
+                    else -> 0f
+                }
+            }
+        } catch (e: Exception) { 0f }
+        if (putar == 0f) return mentah
+        val m = Matrix().apply { postRotate(putar) }
+        return Bitmap.createBitmap(mentah, 0, 0, mentah.width, mentah.height, m, true)
+    }
+
     private fun enhance(): File {
-        val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, media!!)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        val src = muatFoto(media!!)
         val k = minOf(1080f / src.width, 1920f / src.height)
         val w = (src.width * k).toInt() / 2 * 2
         val h = (src.height * k).toInt() / 2 * 2
