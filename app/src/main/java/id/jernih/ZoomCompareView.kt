@@ -37,7 +37,7 @@ class ZoomCompareView(ctx: Context) : View(ctx) {
     private val rect = RectF()
 
     init {
-        background = GradientDrawable().apply { setColor(Color.parseColor("#0F1A14")); cornerRadius = dp(28f) }
+        background = GradientDrawable().apply { setColor(Color.parseColor("#0B1220")); cornerRadius = dp(28f) }
         outlineProvider = ViewOutlineProvider.BACKGROUND
         clipToOutline = true
     }
@@ -130,9 +130,9 @@ class ZoomCompareView(ctx: Context) : View(ctx) {
         c.drawCircle(sx, vh / 2f + dp(1f), dp(19f), bayang)
         c.drawCircle(sx, vh / 2f, dp(18f), garis)
         kapsul.color = Color.parseColor("#E6FFFFFF")
-        label(c, "Sebelum", dp(12f), dp(12f), Color.parseColor("#12372A"))
+        label(c, "Sebelum", dp(12f), dp(12f), Color.parseColor("#0A2A5E"))
         val w = huruf.measureText("Sesudah")
-        kapsul.color = Color.parseColor("#0B7F5F")
+        kapsul.color = Color.parseColor("#0A47D6")
         label(c, "Sesudah", vw - dp(12f) - w - dp(24f), dp(12f), Color.WHITE)
     }
 

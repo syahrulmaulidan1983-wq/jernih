@@ -82,10 +82,10 @@ class MainActivity : Activity(), wa.Events {
     private var cmpBar: SeekBar? = null
     private var sibuk = false
 
-    private val hijau = Color.parseColor("#0B7F5F")
-    private val hijau2 = Color.parseColor("#1DB07C")
-    private val gelap = Color.parseColor("#12372A")
-    private val redup = Color.parseColor("#4F6F61")
+    private val hijau = Color.parseColor("#0A47D6")
+    private val hijau2 = Color.parseColor("#1F78FF")
+    private val gelap = Color.parseColor("#0A2A5E")
+    private val redup = Color.parseColor("#4A6490")
     private val kaca = Color.parseColor("#B8FFFFFF")
     private val preset = listOf(Atur(55, 35, 25, 10, 10), Atur(35, 20, 45, 5, 8), Atur(80, 55, 15, 25, 0), Atur(40, 35, 65, 20, 15))
 
@@ -100,7 +100,7 @@ class MainActivity : Activity(), wa.Events {
         }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#BFE8D2"), Color.parseColor("#E3F5EB"), Color.WHITE))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#BCD9FF"), Color.parseColor("#E4F0FF"), Color.WHITE))
             addView(root)
         })
         connectScreen()
@@ -116,7 +116,7 @@ class MainActivity : Activity(), wa.Events {
         cmp = null; cmpBar = null
         for (i in sbs.indices) sbs[i] = null
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ic_app) }, LinearLayout.LayoutParams(d(30), d(30)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(d(30), d(30)))
         bar.addView(TextView(this).apply {
             text = title; textSize = 24f; setTextColor(gelap); typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(d(10), 0, 0, 0)
@@ -151,7 +151,7 @@ class MainActivity : Activity(), wa.Events {
     private fun field(h: String) = EditText(this).apply {
         hint = h; setTextColor(gelap); setHintTextColor(redup); textSize = 16f
         setPadding(d(18), 0, d(18), 0)
-        background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = d(20).toFloat(); setStroke(d(1), Color.parseColor("#CFE6DA")) }
+        background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = d(20).toFloat(); setStroke(d(1), Color.parseColor("#C5D7F2")) }
         root.addView(this, LinearLayout.LayoutParams(-1, d(54)).apply { topMargin = d(8) })
     }
 
@@ -191,7 +191,7 @@ class MainActivity : Activity(), wa.Events {
             max = 100; progress = awal
             progressTintList = ColorStateList.valueOf(hijau)
             thumbTintList = ColorStateList.valueOf(hijau)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E8DD"))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E2F8"))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, pr: Int, user: Boolean) { v.text = "$pr"; onVal(pr) }
                 override fun onStartTrackingTouch(s: SeekBar) {}
@@ -213,7 +213,7 @@ class MainActivity : Activity(), wa.Events {
     private var qr: ImageView? = null
     private var kode: TextView? = null
     private fun connectScreen() {
-        screen("Jernih")
+        screen("Pixora")
         text("Status WhatsApp,\njernih dan tajam.", 30f).apply { gravity = Gravity.START; typeface = android.graphics.Typeface.DEFAULT_BOLD }
         info.text = "Tautkan sekali, lalu kirim foto dan video HD langsung ke Status."
         info.setTextColor(redup)
@@ -241,7 +241,7 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun home() {
-        screen("Jernih")
+        screen("Pixora")
         info.text = "Pilih foto atau video yang mau dijernihkan."
         info.setTextColor(redup)
         button("Pilih foto") { pick("image/*", 1) }
@@ -297,7 +297,7 @@ class MainActivity : Activity(), wa.Events {
             val sb = SeekBar(this).apply {
                 max = 100
                 progressTintList = ColorStateList.valueOf(hijau); thumbTintList = ColorStateList.valueOf(hijau)
-                progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E8DD"))
+                progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E2F8"))
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) {}
                     override fun onStartTrackingTouch(s: SeekBar) {}
@@ -314,7 +314,7 @@ class MainActivity : Activity(), wa.Events {
             val sb2 = SeekBar(this).apply {
                 max = 100; isEnabled = false
                 progressTintList = ColorStateList.valueOf(hijau); thumbTintList = ColorStateList.valueOf(hijau)
-                progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E8DD"))
+                progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E2F8"))
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) {}
                     override fun onStartTrackingTouch(s: SeekBar) {}

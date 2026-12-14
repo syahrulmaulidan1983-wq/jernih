@@ -40,9 +40,9 @@ jobs:
           mkdir -p hasil
           cd app/build/outputs/apk/release
           ls -la
-          cp app-arm64-v8a-release.apk ../../../../../hasil/Jernih-arm64.apk
-          cp app-armeabi-v7a-release.apk ../../../../../hasil/Jernih-arm32.apk
-          cp app-universal-release.apk ../../../../../hasil/Jernih-universal.apk
+          cp app-arm64-v8a-release.apk ../../../../../hasil/Pixora-arm64.apk
+          cp app-armeabi-v7a-release.apk ../../../../../hasil/Pixora-arm32.apk
+          cp app-universal-release.apk ../../../../../hasil/Pixora-universal.apk
       - name: Periksa APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
@@ -52,5 +52,5 @@ jobs:
             $BT/apksigner verify --verbose --print-certs $f | head -8
             $BT/aapt2 dump badging $f | grep -E "^package|sdkVersion|native-code|launchable"
           done
-      - run: gh release create v${{ github.run_number }} hasil/*.apk -t "Jernih ${{ github.run_number }}" -n "APK Jernih. Pilih Jernih-arm64.apk untuk HP modern, Jernih-arm32.apk untuk HP lama."
+      - run: gh release create v${{ github.run_number }} hasil/*.apk -t "Pixora ${{ github.run_number }}" -n "APK Pixora. Pilih Pixora-arm64.apk untuk HP modern, Pixora-arm32.apk untuk HP lama."
         env: { GH_TOKEN: "${{ github.token }}" }
