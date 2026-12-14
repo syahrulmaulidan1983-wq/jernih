@@ -10,7 +10,13 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
+      - uses: actions/cache@v4
+        id: waaar
+        with:
+          path: app/libs/wa.aar
+          key: waaar-${{ hashFiles('go/**') }}
       - name: Library WhatsApp
+        if: steps.waaar.outputs.cache-hit != 'true'
         run: |
           cd go
           go get go.mau.fi/whatsmeow@latest modernc.org/sqlite@latest
