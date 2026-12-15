@@ -1,6 +1,7 @@
 package wa
 
 import (
+	"os"
 	"context"
 	"database/sql"
 	"errors"
@@ -73,9 +74,13 @@ func Pair(phone string) (string, error) {
 	return cli.PairPhone(bg, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 }
 
-func Send(data, thumb []byte, caption string, video bool) error {
+func Send(path string, thumb []byte, caption string, video bool, w, h, secs int32) error {
 	if cli == nil || !cli.IsLoggedIn() {
 		return errors.New("WhatsApp belum tersambung")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
 	}
 	kind := whatsmeow.MediaImage
 	if video {
@@ -85,11 +90,12 @@ func Send(data, thumb []byte, caption string, video bool) error {
 	if err != nil {
 		return err
 	}
+	data = nil
 	m := &waE2E.Message{}
 	if video {
-		m.VideoMessage = &waE2E.VideoMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("video/mp4"), Caption: &caption, JPEGThumbnail: thumb}
+		m.VideoMessage = &waE2E.VideoMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("video/mp4"), Caption: &caption, JPEGThumbnail: thumb, Seconds: proto.Uint32(uint32(secs)), Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h))}
 	} else {
-		m.ImageMessage = &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("image/jpeg"), Caption: &caption, JPEGThumbnail: thumb}
+		m.ImageMessage = &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("image/jpeg"), Caption: &caption, JPEGThumbnail: thumb, Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h))}
 	}
 	_, err = cli.SendMessage(bg, types.StatusBroadcastJID, m)
 	return err

@@ -12,7 +12,9 @@ import androidx.media3.effect.GlShaderProgram
 import kotlin.math.max
 
 /** Penajam dan peredam noise video di GPU, dijalankan pada setiap frame setelah diubah ukurannya. */
-class JernihEffect(val tajam: Float, val noise: Float, val kontras: Float, val warna: Float) : GlEffect {
+class JernihEffect(@Volatile var tajam: Float, @Volatile var noise: Float, @Volatile var kontras: Float, @Volatile var warna: Float) : GlEffect {
+    /** Garis sebelum/sesudah untuk pratinjau (0..1). Nilai negatif berarti mati. */
+    @Volatile var split: Float = -1f
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = JernihProgram(this, useHdr)
 }
 
@@ -36,6 +38,7 @@ uniform float uSharp;
 uniform float uDenoise;
 uniform float uContrast;
 uniform float uSat;
+uniform float uSplit;
 varying vec2 vTexSamplingCoord;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main() {
@@ -43,6 +46,10 @@ void main() {
   float dx = uTexel.x;
   float dy = uTexel.y;
   vec3 c  = texture2D(uTexSampler, p).rgb;
+  if (uSplit >= 0.0) {
+    if (abs(p.x - uSplit) < dx * 1.5) { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); return; }
+    if (p.x < uSplit) { gl_FragColor = vec4(c, 1.0); return; }
+  }
   vec3 n  = texture2D(uTexSampler, p + vec2(0.0, -dy)).rgb;
   vec3 s  = texture2D(uTexSampler, p + vec2(0.0, dy)).rgb;
   vec3 e  = texture2D(uTexSampler, p + vec2(dx, 0.0)).rgb;
@@ -99,6 +106,7 @@ private class JernihProgram(private val e: JernihEffect, useHdr: Boolean) : Base
             gl.setFloatUniform("uDenoise", e.noise)
             gl.setFloatUniform("uContrast", e.kontras)
             gl.setFloatUniform("uSat", e.warna)
+            gl.setFloatUniform("uSplit", e.split)
             gl.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (x: GlUtil.GlException) {
