@@ -132,6 +132,9 @@ class MainActivity : Activity(), wa.Events {
     private var lirikUkuran = 1
     private var lirikPos = 2
     private var mp: MediaPlayer? = null
+    private var pendingJudul = ""
+    private var pendingArtis = ""
+    private var tren: Pair<String, List<LaguTren>>? = null
     private var mpUrl = ""
     private val warnaLirik = intArrayOf(Color.WHITE, Color.parseColor("#FFE066"), Color.parseColor("#8FD0FF"))
     private val ukuranLirik = floatArrayOf(0.042f, 0.056f, 0.072f)
@@ -327,6 +330,57 @@ class MainActivity : Activity(), wa.Events {
         info.setTextColor(redup)
         button("Pilih foto") { pick("image/*", 1) }
         button("Pilih video", false) { pick("video/*", 1) }
+        trenKartu()
+    }
+
+    private fun trenKartu() {
+        val k = kartu()
+        text("Lagu sedang ramai", 17f, gelap, k).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        val st = text("Memuat...", 12f, redup, k)
+        st.gravity = Gravity.START
+        val daftar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        k.addView(daftar, lp(-1, -2))
+        fun isi(label: String, l: List<LaguTren>) {
+            st.text = if (pendingJudul.isBlank()) "$label. Ketuk lagu untuk memakai judulnya mencari lirik. Audio tetap dari file milikmu."
+            else "Judul dipilih: $pendingJudul. Pilih foto atau video, lalu di tab Musik pilih file lagunya dari HP."
+            daftar.removeAllViews()
+            l.forEachIndexed { i, g ->
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(d(12), d(10), d(12), d(10))
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#D9FFFFFF")); cornerRadius = d(18).toFloat() }
+                    isClickable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity).setTitle("${g.judul} - ${g.artis}")
+                            .setItems(arrayOf("Pakai judul ini untuk lirik", "Dengarkan di Apple Music")) { _, w ->
+                                if (w == 0) {
+                                    pendingJudul = g.judul; pendingArtis = g.artis
+                                    st.text = "Judul dipilih: ${g.judul}. Pilih foto atau video, lalu di tab Musik pilih file lagunya dari HP."
+                                } else if (g.url.isNotBlank()) {
+                                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g.url))) } catch (e: Exception) {}
+                                }
+                            }.setNegativeButton("Batal", null).show()
+                    }
+                }
+                row.addView(TextView(this).apply { text = "${i + 1}"; textSize = 15f; setTextColor(hijau); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER }, lp(d(30), -2))
+                val kol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                kol.addView(TextView(this).apply { text = g.judul; textSize = 15f; setTextColor(gelap); typeface = Typeface.DEFAULT_BOLD; setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
+                kol.addView(TextView(this).apply { text = g.artis; textSize = 12f; setTextColor(redup); setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
+                row.addView(kol, lp(0, -2, 1f))
+                daftar.addView(row, lp(-1, -2).apply { topMargin = d(6) })
+            }
+        }
+        val c = tren
+        if (c != null) { isi(c.first, c.second); return }
+        thread {
+            try {
+                var l: List<LaguTren>? = null
+                var label = "Paling sering diputar di Apple Music Indonesia"
+                try { l = Tren.muat("id") } catch (e: Exception) {}
+                if (l == null || l.isEmpty()) { l = Tren.muat("us"); label = "Paling sering diputar di Apple Music (global)" }
+                tren = Pair(label, l)
+                runOnUiThread { isi(label, l) }
+            } catch (e: Throwable) { runOnUiThread { st.text = "Gagal memuat daftar: ${e.message}" } }
+        }
     }
 
     private fun resetMusik() {
@@ -437,7 +491,7 @@ class MainActivity : Activity(), wa.Events {
             slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it })
         }
         if (music == null) {
-            text("Belum ada musik. Pilih lagu dari HP atau dari pustaka gratis.", 14f, redup, col).gravity = Gravity.START
+            text(if (pendingJudul.isBlank()) "Belum ada musik. Pilih lagu dari HP atau dari pustaka gratis." else "Judul dipilih: $pendingJudul. Pilih file lagunya dari HP, liriknya dicari dengan judul ini.", 14f, redup, col).gravity = Gravity.START
             button("Pilih dari HP", true, col) { pick("audio/*", 2) }
             button("Pustaka musik online", false, col) { pustaka() }
             return
@@ -816,7 +870,7 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onActivityResult(q: Int, r: Int, d: Intent?) {
         val u = d?.data ?: return
-        if (q == 2) { thread { setMusik(u, namaBerkas(u), "") }; return }
+        if (q == 2) { thread { setMusik(u, pendingJudul.ifBlank { namaBerkas(u) }, pendingArtis); pendingJudul = ""; pendingArtis = "" }; return }
         if (q == 3) {
             thread {
                 try {
