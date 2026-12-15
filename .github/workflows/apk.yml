@@ -36,13 +36,21 @@ jobs:
         run: |
           echo "${{ secrets.KS_B64 }}" | base64 -d > $RUNNER_TEMP/ks.jks
           export KS_PATH=$RUNNER_TEMP/ks.jks
-          gradle assembleRelease
+          set -o pipefail
+          gradle assembleRelease 2>&1 | tee $RUNNER_TEMP/gradle.log
           mkdir -p hasil
           cd app/build/outputs/apk/release
           ls -la
           cp app-arm64-v8a-release.apk ../../../../../hasil/Pixora-arm64.apk
           cp app-armeabi-v7a-release.apk ../../../../../hasil/Pixora-arm32.apk
           cp app-universal-release.apk ../../../../../hasil/Pixora-universal.apk
+      - name: Laporkan galat
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Execution failed|Unresolved|FAILED" $RUNNER_TEMP/gradle.log | cut -c1-300 | head -60 > /tmp/galat.txt || true
+          [ -s /tmp/galat.txt ] || echo "tidak ada galat kompilasi terdeteksi" > /tmp/galat.txt
+          gh release create galat-${{ github.run_number }} -t "galat ${{ github.run_number }}" -F /tmp/galat.txt --prerelease
+        env: { GH_TOKEN: "${{ github.token }}" }
       - name: Periksa APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
