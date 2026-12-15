@@ -145,7 +145,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun bg() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#BCD9FF"), Color.parseColor("#E4F0FF"), Color.WHITE))
-    private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(w, h)
+    private fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
