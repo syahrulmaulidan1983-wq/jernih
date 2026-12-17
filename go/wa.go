@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -66,6 +68,10 @@ func Start(dir string, e Events) error {
 	}
 	cli = whatsmeow.NewClient(dev, nil)
 	cli.AddEventHandler(func(v any) {
+		if r, ok := v.(*events.Receipt); ok {
+			catat(r)
+			return
+		}
 		mu.Lock()
 		cur := ev
 		mu.Unlock()
@@ -151,7 +157,8 @@ type Progres interface {
 	Tahap(persen int32, teks string)
 }
 
-func Send(path string, thumb []byte, caption string, video bool, w, h, secs int32, p Progres) error {
+// Send mengembalikan jumlah kontak yang dituju.
+func Send(path string, thumb []byte, caption string, video bool, w, h, secs int32, p Progres) (int32, error) {
 	lapor := func(n int32, t string) {
 		if p != nil {
 			p.Tahap(n, t)
@@ -161,23 +168,28 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	c := cli
 	mu.Unlock()
 	if c == nil || c.Store.ID == nil {
-		return errors.New("WhatsApp belum tersambung")
+		return 0, errors.New("WhatsApp belum tersambung")
 	}
 	lapor(2, "Menyambungkan ke WhatsApp...")
 	if !c.IsConnected() {
 		if err := c.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
-			return err
+			return 0, err
 		}
 	}
 	for i := 0; i < 24 && !c.IsLoggedIn(); i++ {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if !c.IsLoggedIn() {
-		return errors.New("WhatsApp belum tersambung")
+		return 0, errors.New("WhatsApp belum tersambung")
+	}
+	lapor(3, "Memeriksa daftar penerima...")
+	jumlah, err := siapkanPenerima(c)
+	if err != nil {
+		return 0, err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	kind := whatsmeow.MediaImage
 	if video {
@@ -214,17 +226,19 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 		break
 	}
 	if verr != nil {
-		return verr
+		return 0, verr
 	}
 	data = nil
 	lapor(92, "Mengirim ke Status...")
 	ctx, cancel := context.WithTimeout(bg, 90*time.Second)
 	defer cancel()
-	if _, err = c.SendMessage(ctx, types.StatusBroadcastJID, m); err != nil {
-		return err
+	id := c.GenerateMessageID()
+	mulaiCatat(c, id)
+	if _, err = c.SendMessage(ctx, types.StatusBroadcastJID, m, whatsmeow.SendRequestExtra{ID: id}); err != nil {
+		return 0, err
 	}
-	lapor(100, "Selesai")
-	return nil
+	lapor(95, "Diterima server WhatsApp...")
+	return jumlah, nil
 }
 
 // adaDiServer hanya gagal bila server jelas menyatakan file tidak ada.
@@ -247,4 +261,105 @@ func adaDiServer(url string) error {
 		return errors.New("file tidak ditemukan di server")
 	}
 	return nil
+}
+
+// siapkanPenerima memastikan ada kontak yang akan menerima status. Tanpa daftar
+// kontak, status hanya terkirim ke diri sendiri walaupun server menjawab berhasil.
+func siapkanPenerima(c *whatsmeow.Client) (int32, error) {
+	ctx, cancel := context.WithTimeout(bg, 90*time.Second)
+	defer cancel()
+	priv, err := c.GetStatusPrivacy(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("tidak bisa membaca privasi status: %w", err)
+	}
+	if priv[0].Type == types.StatusPrivacyTypeWhitelist {
+		if len(priv[0].List) == 0 {
+			return 0, errors.New("tidak ada penerima: privasi status WhatsApp diatur ke daftar yang kosong")
+		}
+		return int32(len(priv[0].List)), nil
+	}
+	hitung := func() (int32, error) {
+		semua, err := c.Store.Contacts.GetAllContacts(ctx)
+		if err != nil {
+			return 0, err
+		}
+		var n int32
+		for _, k := range semua {
+			if k.FullName != "" {
+				n++
+			}
+		}
+		return n, nil
+	}
+	n, err := hitung()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		// Kontak belum tersinkron: minta ulang dari WhatsApp.
+		serr := c.FetchAppState(ctx, appstate.WAPatchCriticalUnblockLow, true, false)
+		if n, err = hitung(); err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			if serr != nil {
+				return 0, fmt.Errorf("tidak ada penerima: kontak gagal disinkronkan (%v)", serr)
+			}
+			return 0, errors.New("tidak ada penerima: daftar kontak kosong")
+		}
+	}
+	return n, nil
+}
+
+var (
+	rmu      sync.Mutex
+	rid      types.MessageID
+	rKontak  = map[string]bool{}
+	rSendiri bool
+	rUser    = map[string]bool{}
+)
+
+func mulaiCatat(c *whatsmeow.Client, id types.MessageID) {
+	rmu.Lock()
+	defer rmu.Unlock()
+	rid, rKontak, rSendiri = id, map[string]bool{}, false
+	rUser = map[string]bool{c.Store.ID.User: true, c.Store.LID.User: true}
+}
+
+// catat menghitung HP yang mengonfirmasi menerima status terakhir.
+func catat(r *events.Receipt) {
+	if r.Chat != types.StatusBroadcastJID || r.Type == types.ReceiptTypeRetry {
+		return
+	}
+	rmu.Lock()
+	defer rmu.Unlock()
+	cocok := false
+	for _, id := range r.MessageIDs {
+		// ID kosong muncul pada tanda terima gabungan untuk status.
+		if id == rid || id == "" {
+			cocok = true
+		}
+	}
+	if !cocok || rid == "" {
+		return
+	}
+	if rUser[r.Sender.User] {
+		rSendiri = true
+	} else {
+		rKontak[r.Sender.User] = true
+	}
+}
+
+// Penerima adalah jumlah kontak yang sudah mengonfirmasi menerima status.
+func Penerima() int32 {
+	rmu.Lock()
+	defer rmu.Unlock()
+	return int32(len(rKontak))
+}
+
+// DiHPSendiri benar bila HP utama sudah mengonfirmasi menerima status.
+func DiHPSendiri() bool {
+	rmu.Lock()
+	defer rmu.Unlock()
+	return rSendiri
 }

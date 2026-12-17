@@ -45,6 +45,7 @@ fun pesanGalat(e: Throwable): String {
     val l = m.lowercase()
     val isi = when {
         e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih batas ukuran lebih kecil lalu jernihkan lagi."
+        "tidak ada penerima" in l -> "Tidak ada kontak penerima. Buka WhatsApp di HP, periksa izin kontak dan privasi status, lalu tautkan ulang."
         "tidak bisa diverifikasi" in l || "unduhan" in l -> "Unggahan ke WhatsApp tidak bisa diverifikasi, jadi status tidak dikirim supaya tidak muncul merah. Coba lagi."
         "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil."
         "timeout" in l || "deadline" in l || "timed out" in l -> "Koneksi lambat atau terputus saat mengunggah. Coba lagi dengan koneksi yang lebih baik."
@@ -183,14 +184,23 @@ class KirimService : Service() {
                     lapor(persen, teks)
                 }
             }
+            val jumlah: Int
             try {
-                Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs, prog)
+                jumlah = Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs, prog)
             } finally { berjalan[0] = false; poller.interrupt() }
-            selesai(true, "Statusmu sudah terkirim ke WhatsApp.")
-            // Tetap tersambung sebentar: HP penerima yang gagal membuka status akan meminta kunci ulang.
-            try { nm.notify(8, builder("kirim").setContentTitle("Menuntaskan pengiriman").setContentText("Biarkan internet aktif sebentar.").setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()) } catch (e: Exception) {}
+            // Jawaban server belum berarti status sampai: tunggu tanda terima dari HP.
             var sisa = 60
-            while (sisa-- > 0 && !Kirim.aktif) { Wa.pastikan(); Thread.sleep(1000) }
+            while (sisa-- > 0 && Wa.penerima() == 0 && !Wa.diHPSendiri()) {
+                lapor(96, "Menunggu konfirmasi dari HP, biarkan internet aktif...")
+                Wa.pastikan(); Thread.sleep(1000)
+            }
+            var tahan = 20
+            while (tahan-- > 0) { lapor(98, "Menuntaskan pengiriman..."); Wa.pastikan(); Thread.sleep(1000) }
+            val n = Wa.penerima()
+            if (n > 0 || Wa.diHPSendiri())
+                selesai(true, "Status sampai. Dikirim ke $jumlah kontak, $n sudah mengonfirmasi" + if (Wa.diHPSendiri()) ", termasuk HP Anda." else ".")
+            else
+                selesai(false, "Server WhatsApp menerima kiriman, tetapi belum ada HP yang mengonfirmasi.\nCek Status saya di WhatsApp dengan internet aktif sebelum mengirim ulang.\nKode: tanpa tanda terima, $jumlah kontak dituju")
         } catch (e: Throwable) {
             selesai(false, pesanGalat(e))
         }
