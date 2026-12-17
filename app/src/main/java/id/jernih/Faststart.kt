@@ -71,6 +71,15 @@ object Faststart {
         if (fr == null) null else d
     } catch (e: Exception) { null }
 
+    fun moovDiDepan(f: File): Boolean = try {
+        RandomAccessFile(f, "r").use { r ->
+            val k = daftar(r)
+            val moov = k.firstOrNull { it.tipe == "moov" }
+            val mdat = k.firstOrNull { it.tipe == "mdat" }
+            moov != null && mdat != null && moov.mulai < mdat.mulai
+        }
+    } catch (e: Exception) { false }
+
     /** True bila file diubah. File asli tetap utuh bila hasil tidak lolos pemeriksaan. */
     fun perbaiki(f: File): Boolean {
         try {

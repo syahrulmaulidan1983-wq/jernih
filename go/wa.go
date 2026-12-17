@@ -145,13 +145,24 @@ func Pair(phone string) (string, error) {
 	return c.PairPhone(bg, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 }
 
-func Send(path string, thumb []byte, caption string, video bool, w, h, secs int32) error {
+// Progres menerima laporan tahap pengiriman (0 sampai 100) untuk ditampilkan di aplikasi.
+type Progres interface {
+	Tahap(persen int32, teks string)
+}
+
+func Send(path string, thumb []byte, caption string, video bool, w, h, secs int32, p Progres) error {
+	lapor := func(n int32, t string) {
+		if p != nil {
+			p.Tahap(n, t)
+		}
+	}
 	mu.Lock()
 	c := cli
 	mu.Unlock()
 	if c == nil || c.Store.ID == nil {
 		return errors.New("WhatsApp belum tersambung")
 	}
+	lapor(2, "Menyambungkan ke WhatsApp...")
 	if !c.IsConnected() {
 		if err := c.Connect(); err != nil {
 			return err
@@ -171,29 +182,53 @@ func Send(path string, thumb []byte, caption string, video bool, w, h, secs int3
 	if video {
 		kind = whatsmeow.MediaVideo
 	}
-	var u whatsmeow.UploadResponse
+	m := &waE2E.Message{}
+	var verr error
 	for try := 0; try < 3; try++ {
+		lapor(5, "Mengunggah ke WhatsApp...")
 		ctx, cancel := context.WithTimeout(bg, 4*time.Minute)
-		u, err = c.Upload(ctx, data, kind)
+		u, err := c.Upload(ctx, data, kind)
 		cancel()
-		if err == nil {
+		if err != nil {
+			verr = err
+			time.Sleep(time.Duration(try+1) * 2 * time.Second)
+			continue
+		}
+		lapor(75, "Memeriksa unggahan...")
+		if video {
+			m.VideoMessage = &waE2E.VideoMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("video/mp4"), Caption: &caption, JPEGThumbnail: thumb, Seconds: proto.Uint32(uint32(secs)), Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h))}
+		} else {
+			m.ImageMessage = &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("image/jpeg"), Caption: &caption, JPEGThumbnail: thumb, Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h))}
+		}
+		// Pastikan unggahan benar-benar bisa diunduh dan didekripsi sebelum status dikirim.
+		vctx, vcancel := context.WithTimeout(bg, 4*time.Minute)
+		var got []byte
+		if video {
+			got, err = c.Download(vctx, m.VideoMessage)
+		} else {
+			got, err = c.Download(vctx, m.ImageMessage)
+		}
+		vcancel()
+		if err == nil && len(got) == len(data) {
+			verr = nil
 			break
 		}
+		if err == nil {
+			err = errors.New("ukuran unduhan tidak sama dengan yang diunggah")
+		}
+		verr = errors.New("unggahan tidak bisa diverifikasi: " + err.Error())
 		time.Sleep(time.Duration(try+1) * 2 * time.Second)
 	}
-	if err != nil {
-		return err
+	if verr != nil {
+		return verr
 	}
 	data = nil
-	stamp := proto.Int64(time.Now().Unix())
-	m := &waE2E.Message{}
-	if video {
-		m.VideoMessage = &waE2E.VideoMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("video/mp4"), Caption: &caption, JPEGThumbnail: thumb, Seconds: proto.Uint32(uint32(secs)), Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h)), MediaKeyTimestamp: stamp}
-	} else {
-		m.ImageMessage = &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String("image/jpeg"), Caption: &caption, JPEGThumbnail: thumb, Width: proto.Uint32(uint32(w)), Height: proto.Uint32(uint32(h)), MediaKeyTimestamp: stamp}
-	}
+	lapor(92, "Mengirim ke Status...")
 	ctx, cancel := context.WithTimeout(bg, 90*time.Second)
 	defer cancel()
-	_, err = c.SendMessage(ctx, types.StatusBroadcastJID, m)
-	return err
+	if _, err = c.SendMessage(ctx, types.StatusBroadcastJID, m); err != nil {
+		return err
+	}
+	lapor(100, "Selesai")
+	return nil
 }

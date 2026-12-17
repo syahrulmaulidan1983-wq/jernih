@@ -129,6 +129,11 @@ class MainActivity : Activity(), wa.Events {
     private var tickVideo: Runnable? = null
     private var volAsli = 100
     private var asliMute = false
+    private var faktorBr = 1.0
+    private var kirimBox: LinearLayout? = null
+    private var pbKirim: android.widget.ProgressBar? = null
+    private var pctTv: TextView? = null
+    private var ketKirim: TextView? = null
 
     private val hijau = Color.parseColor("#0A47D6")
     private val hijau2 = Color.parseColor("#1A6DF0")
@@ -159,10 +164,13 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onResume() {
         super.onResume()
+        Kirim.pendengar = { runOnUiThread { tampilProgres() } }
+        tampilProgres()
         if (prefs.getBoolean("tertaut", false)) thread { try { Wa.pastikan() } catch (e: Throwable) {} }
     }
 
     override fun onDestroy() {
+        Kirim.pendengar = null
         player?.release(); player = null
         anims.forEach { it.cancel() }; latar.forEach { it.cancel() }
         super.onDestroy()
@@ -687,6 +695,9 @@ class MainActivity : Activity(), wa.Events {
             ellipsize = TextUtils.TruncateAt.END; setPadding(0, d(6), 0, d(6))
         }
         root.addView(info, lp(-1, -2))
+        val kb = buatKirimBox()
+        kirimBox = kb
+        root.addView(kb, lp(-1, -2).apply { bottomMargin = d(4) })
         cv.onZoom = { z -> if (z > 1f) note("Zoom ${"%.1f".format(z)}x. Ketuk dua kali untuk kembali.") }
         if (!isVideo) cv.set(prevSrc ?: orig!!, null)
         note("Cubit untuk zoom. Geser garis untuk membandingkan.")
@@ -696,10 +707,11 @@ class MainActivity : Activity(), wa.Events {
         val aksi = LinearLayout(this)
         root.addView(aksi, lp(-1, -2))
         button("Kirim ke Status", false, aksi, 1f) { kirimDialog() }
-        button(if (isVideo) "Jernihkan video" else "Terapkan HD", true, aksi, 1.3f) { if (isVideo) exportVideo(0, 60000, false) else terapkanFoto() }
+        button(if (isVideo) "Jernihkan video" else "Terapkan HD", true, aksi, 1.3f) { if (isVideo) { faktorBr = 1.0; exportVideo(0, 60000, false) } else terapkanFoto() }
         if (isVideo) siapkanPemutar()
         tampilTab()
         if (!isVideo) refreshPreview()
+        tampilProgres()
     }
 
     private fun pilihPreview() {
@@ -742,7 +754,7 @@ class MainActivity : Activity(), wa.Events {
         val mb = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         if (mb == 0) return dasar
         val muat = mb * 1024.0 * 1024.0 * 8 * 0.92 / max(durS, 1.0) - 128_000
-        return min(dasar.toDouble(), muat).coerceAtLeast(500_000.0).toInt()
+        return (min(dasar.toDouble(), muat) * faktorBr).coerceAtLeast(500_000.0).toInt()
     }
 
     private fun perkiraanMb(): String {
@@ -991,11 +1003,12 @@ class MainActivity : Activity(), wa.Events {
         return listOf<AudioProcessor>(p)
     }
 
-    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean) {
+    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0) {
         if (sibuk) return
         val u = media ?: return
         sibuk = true
         player?.pause()
+        val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         val s = when (resIdx) { 0 -> 720; 1 -> 1080; else -> 2160 }
         val k = s.toFloat() / min(vW, vH)
         val w = (vW * k).toInt() / 2 * 2
@@ -1025,11 +1038,32 @@ class MainActivity : Activity(), wa.Events {
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
                     jalan = false; sibuk = false
+                    if (!pratinjau && mbBatas > 0 && ulang < 2 && f.length() > mbBatas * 1048576L * 0.95) {
+                        faktorBr *= mbBatas * 1048576.0 * 0.88 / f.length()
+                        note("Video melebihi batas $mbBatas MB. Mengecilkan otomatis...")
+                        exportVideo(startUs, lenMs, false, ulang + 1)
+                        return
+                    }
                     if (pratinjau) { cmpFile = f; cmpOffsetUs = startUs; cmpDurUs = min(3_000_000L, max(durUs - startUs, 1L)) }
                     else { out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs) }
                     cmpBar?.apply { isEnabled = true; progress = 0 }
-                    bandingkan(0)
-                    note(if (pratinjau) "Pratinjau siap. Buka tab Video, geser Periksa hasil, cubit untuk zoom." else "Video sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB). Periksa hasilnya, lalu kirim.")
+                    if (pratinjau) {
+                        bandingkan(0)
+                        note("Pratinjau siap. Buka tab Video, geser Periksa hasil, cubit untuk zoom.")
+                    } else {
+                        note("Memeriksa hasil video dengan teliti...")
+                        thread {
+                            Faststart.perbaiki(f)
+                            val rp = Periksa.video(f, mbBatas)
+                            runOnUiThread {
+                                bandingkan(0)
+                                if (!rp.ok) {
+                                    out = null
+                                    note("Pemeriksaan gagal: ${rp.kritis.joinToString("; ")}. Jernihkan ulang dengan pengaturan lain.")
+                                } else note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                            }
+                        }
+                    }
                     if (tab == 1) tampilTab()
                 }
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
@@ -1124,38 +1158,58 @@ class MainActivity : Activity(), wa.Events {
     }
 
     // ---------- kirim ----------
+    private fun buatKirimBox(): LinearLayout {
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = bulat(kaca, 20, Color.WHITE)
+            setPadding(d(14), d(10), d(14), d(10)); visibility = View.GONE
+        }
+        val baris = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val pct = TextView(this).apply { textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(hijau); text = "0%" }
+        val ket = TextView(this).apply { textSize = 12f; setTextColor(redup); setPadding(d(12), 0, 0, 0) }
+        baris.addView(pct, lp(-2, -2)); baris.addView(ket, lp(0, -2, 1f))
+        val pb = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(hijau)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#D3E2F8"))
+        }
+        b.addView(baris, lp(-1, -2))
+        b.addView(pb, lp(-1, d(10)).apply { topMargin = d(6) })
+        b.addView(TextView(this).apply { text = "Kamu boleh keluar dari Pixora. Notifikasi muncul saat selesai."; textSize = 12f; setTextColor(redup); setPadding(0, d(6), 0, 0) })
+        pctTv = pct; ketKirim = ket; pbKirim = pb
+        return b
+    }
+
+    private fun tampilProgres() {
+        val kb = kirimBox ?: return
+        if (layar != 4) return
+        if (Kirim.aktif) {
+            kb.visibility = View.VISIBLE
+            pbKirim?.progress = Kirim.persen
+            pctTv?.text = "${Kirim.persen}%"
+            ketKirim?.text = Kirim.teks
+        } else {
+            kb.visibility = View.GONE
+            val s = Kirim.selesai
+            if (s != null) { Kirim.selesai = null; hasil(s, Kirim.pesanAkhir) }
+        }
+    }
+
     private fun send(cap: String) {
         val f = out ?: return note(if (isVideo) "Tekan Jernihkan video dulu" else "Tekan Terapkan HD dulu")
-        note("Menyiapkan file...")
-        thread {
-            try {
-                val video = f.extension == "mp4"
-                if (video) Faststart.perbaiki(f)
-                var w = 0; var h = 0; var secs = 0
-                val pic: Bitmap
-                if (video) {
-                    val m = MediaMetadataRetriever()
-                    m.setDataSource(f.absolutePath)
-                    val vw = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
-                    val vh = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
-                    val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
-                    if (rot == 90 || rot == 270) { w = vh; h = vw } else { w = vw; h = vh }
-                    secs = ((m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000.0 + 0.5).toInt()
-                    m.release()
-                    pic = frameAt(Uri.fromFile(f), 0) ?: throw IllegalStateException("Gagal membaca hasil video")
-                } else {
-                    pic = BitmapFactory.decodeFile(f.path) ?: throw IllegalStateException("Gagal membaca hasil foto")
-                    w = pic.width; h = pic.height
-                }
-                val t = ByteArrayOutputStream()
-                Bitmap.createScaledBitmap(pic, 128, max(1, 128 * pic.height / pic.width), true).compress(Bitmap.CompressFormat.JPEG, 70, t)
-                note("Mengirim ${"%.1f".format(f.length() / 1048576.0)} MB ke Status. Jangan tutup Pixora dulu.")
-                Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs)
-                runOnUiThread { hasil(true, "Status terkirim") }
-            } catch (e: Throwable) {
-                runOnUiThread { hasil(false, ramah(e)) }
-            }
+        if (Kirim.aktif) { note("Masih mengirim status sebelumnya. Tunggu sampai selesai."); return }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21)
+        val batas = if (isVideo) when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 } else 0
+        val i = Intent(this, KirimService::class.java)
+            .putExtra("path", f.absolutePath).putExtra("cap", cap).putExtra("video", f.extension == "mp4").putExtra("batas", batas)
+        Kirim.pendengar = { runOnUiThread { tampilProgres() } }
+        Kirim.mulai()
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        } catch (e: Throwable) {
+            Kirim.akhir(false, "Tidak bisa memulai pengiriman: ${e.message}")
         }
+        tampilProgres()
     }
 
     private fun hasil(ok: Boolean, s: String) {
