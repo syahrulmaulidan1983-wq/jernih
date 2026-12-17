@@ -12,7 +12,7 @@ import androidx.media3.effect.GlShaderProgram
 import kotlin.math.max
 
 /** Penajam dan peredam noise video di GPU, dijalankan pada setiap frame setelah diubah ukurannya. */
-class JernihEffect(@Volatile var tajam: Float, @Volatile var noise: Float, @Volatile var kontras: Float, @Volatile var warna: Float) : GlEffect {
+class JernihEffect(@Volatile var tajam: Float, @Volatile var noise: Float, @Volatile var kontras: Float, @Volatile var warna: Float, @Volatile var detail: Float = 0f) : GlEffect {
     /** Garis sebelum/sesudah untuk pratinjau (0..1). Nilai negatif berarti mati. */
     @Volatile var split: Float = -1f
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = JernihProgram(this, useHdr)
@@ -39,6 +39,7 @@ uniform float uDenoise;
 uniform float uContrast;
 uniform float uSat;
 uniform float uSplit;
+uniform float uDetail;
 varying vec2 vTexSamplingCoord;
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main() {
@@ -64,8 +65,10 @@ void main() {
   vec3 base = mix(c, blur, k);
   vec3 mn = min(min(n, s), min(min(e, w), c));
   vec3 mx = max(max(n, s), max(max(e, w), c));
-  vec3 outc = base + uSharp * (base - blur);
-  outc = clamp(outc, mn - 0.04, mx + 0.04);
+  vec3 big = (c + texture2D(uTexSampler, p + vec2(4.0 * dx, 0.0)).rgb + texture2D(uTexSampler, p + vec2(-4.0 * dx, 0.0)).rgb + texture2D(uTexSampler, p + vec2(0.0, 4.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(0.0, -4.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(3.0 * dx, 3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(-3.0 * dx, 3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(3.0 * dx, -3.0 * dy)).rgb + texture2D(uTexSampler, p + vec2(-3.0 * dx, -3.0 * dy)).rgb) / 9.0;
+  vec3 outc = base + uSharp * (base - blur) + uDetail * (base - big);
+  float lebar = 0.04 + 0.12 * uDetail;
+  outc = clamp(outc, mn - lebar, mx + lebar);
   outc = clamp(outc, 0.0, 1.0);
   outc = (outc - 0.5) * (1.0 + uContrast) + 0.5;
   float l = lum(outc);
@@ -107,6 +110,7 @@ private class JernihProgram(private val e: JernihEffect, useHdr: Boolean) : Base
             gl.setFloatUniform("uContrast", e.kontras)
             gl.setFloatUniform("uSat", e.warna)
             gl.setFloatUniform("uSplit", e.split)
+            gl.setFloatUniform("uDetail", e.detail)
             gl.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (x: GlUtil.GlException) {

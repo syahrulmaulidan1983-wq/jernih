@@ -1,5 +1,6 @@
 package id.jernih
 
+import android.Manifest
 import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -9,6 +10,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,7 +20,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaCodecInfo
 import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,8 +27,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -44,6 +44,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -58,9 +59,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
-import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
-import androidx.media3.effect.TextureOverlay
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -89,20 +89,25 @@ class MainActivity : Activity(), wa.Events {
     private val anims = ArrayList<Animator>()
     private val latar = ArrayList<Animator>()
     private val pewaktu = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("pixora", Context.MODE_PRIVATE) }
 
-    // 0 awal, 1 nomor, 2 kode, 3 beranda, 4 editor
+    // 0 awal, 1 nomor, 2 kode, 3 beranda, 4 editor, 5 galeri
     private var layar = 0
     private var linked = false
+    private var terhubung = false
+    private var pillTv: TextView? = null
     private var media: Uri? = null
     private var isVideo = false
     private var out: File? = null
+    private var galeriFilter = 0
+    private var galeriData: List<ItemGaleri> = emptyList()
 
     private var orig: Bitmap? = null
     private var prevSrc: Bitmap? = null
     private var prevAfter: Bitmap? = null
     private var videoFrame: Bitmap? = null
-    private var atur = Atur(55, 35, 25, 10, 10)
-    private var autoAtur = Atur(55, 35, 25, 10, 10)
+    private var atur = Atur(70, 50, 25, 15, 15)
+    private var autoAtur = Atur(70, 50, 25, 15, 15)
     private var resIdx = 1
     private var batasIdx = 0
     private var gen = 0
@@ -122,35 +127,8 @@ class MainActivity : Activity(), wa.Events {
     private var player: ExoPlayer? = null
     private var vEfek: JernihEffect? = null
     private var tickVideo: Runnable? = null
-
-    // musik dan lirik
-    private var music: Uri? = null
-    private var musicJudul = ""
-    private var musicArtis = ""
-    private var musicBerkas = ""
-    private var musicDurUs = 0L
-    private var musicStartMs = 0L
-    private var volMusik = 80
     private var volAsli = 100
     private var asliMute = false
-    private var durFoto = 15
-    private var puncak: FloatArray? = null
-    private var gel: GelombangView? = null
-    private var mp: MediaPlayer? = null
-    private var lirik: List<Baris>? = null
-    private var lirikSumber = ""
-    private var lirikPerkiraan = false
-    private var lirikStatus = 0 // 0 belum, 1 mencari, 2 ditemukan, 3 tidak ditemukan
-    private var lirikCatatan = ""
-    private var langkahTv: TextView? = null
-    private var lirikOn = true
-    private var lirikGeser = 0
-    private var gl = GayaLirik()
-    private var lirikView: LirikPreviewView? = null
-    private var cariGen = 0
-    private var rowsLirik: List<LinearLayout> = emptyList()
-    private var barisSorot = -2
-    private var perbaruiLabel: (() -> Unit)? = null
 
     private val hijau = Color.parseColor("#0A47D6")
     private val hijau2 = Color.parseColor("#1A6DF0")
@@ -158,13 +136,14 @@ class MainActivity : Activity(), wa.Events {
     private val redup = Color.parseColor("#4A6490")
     private val kaca = Color.parseColor("#B8FFFFFF")
     private val merah = Color.parseColor("#B3261E")
-    private val preset = listOf(Atur(55, 35, 25, 10, 10), Atur(35, 20, 45, 5, 8), Atur(80, 55, 15, 25, 0), Atur(40, 35, 65, 20, 15))
+    private val preset = listOf(Atur(70, 50, 25, 15, 15), Atur(45, 30, 45, 8, 10), Atur(95, 70, 15, 30, 0), Atur(55, 50, 65, 25, 18))
 
     private fun d(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
     private fun bg() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#B5D4FF"), Color.parseColor("#DCEBFF"), Color.parseColor("#F4F9FF"), Color.WHITE))
     private fun bulat(c: Int, r: Int, garis: Int = 0) = GradientDrawable().apply { setColor(c); cornerRadius = d(r).toFloat(); if (garis != 0) setStroke(d(1), garis) }
     private fun gradTombol(r: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(hijau2, hijau)).apply { cornerRadius = d(r).toFloat() }
+    private fun efek(a: Atur) = JernihEffect(a.tajam / 100f * 2.0f, a.noise / 100f, a.kontras / 100f * 0.4f, a.warna / 100f * 0.6f, a.detail / 100f * 1.3f)
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -173,28 +152,43 @@ class MainActivity : Activity(), wa.Events {
         blobs()
         isi = FrameLayout(this).apply { fitsSystemWindows = true }
         host.addView(isi, FrameLayout.LayoutParams(-1, -1))
-        splash()
-        pewaktu.postDelayed({ if (!linked && layar == 0) connectScreen() }, 7000)
+        if (prefs.getBoolean("tertaut", false)) { linked = true; home() } else splash()
+        pewaktu.postDelayed({ if (!linked && layar == 0) connectScreen() }, 12000)
         thread { safe { Wa.start(filesDir.absolutePath, this) } }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (prefs.getBoolean("tertaut", false)) thread { try { Wa.pastikan() } catch (e: Throwable) {} }
+    }
+
     override fun onDestroy() {
-        hentikanPutar(); player?.release(); player = null
+        player?.release(); player = null
         anims.forEach { it.cancel() }; latar.forEach { it.cancel() }
         super.onDestroy()
     }
 
-    override fun onStop() { player?.pause(); hentikanPutar(); super.onStop() }
+    override fun onStop() { player?.pause(); super.onStop() }
 
     override fun onBackPressed() {
         when (layar) {
             4 -> kembali()
-            2 -> connectScreen()
+            5 -> home()
+            2 -> { hentiLayanan(); connectScreen() }
             else -> super.onBackPressed()
         }
     }
 
     private fun safe(f: () -> Unit) = try { f() } catch (e: Throwable) { note(e.message ?: "Gagal") }
+
+    private fun mulaiLayanan() {
+        try {
+            val i = Intent(this, KoneksiService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        } catch (e: Throwable) {}
+    }
+
+    private fun hentiLayanan() { try { stopService(Intent(this, KoneksiService::class.java)) } catch (e: Throwable) {} }
 
     // ---------- animasi dan komponen ----------
     private fun loop(v: View, prop: android.util.Property<View, Float>, a: Float, b: Float, dur: Long, delay: Long = 0, simpan: ArrayList<Animator> = anims) {
@@ -252,7 +246,7 @@ class MainActivity : Activity(), wa.Events {
         TransitionManager.beginDelayedTransition(isi, TransitionSet().addTransition(Fade()).setDuration(220))
         anims.forEach { it.cancel() }; anims.clear()
         isi.removeAllViews()
-        cmp = null; cmpBar = null; gel = null; lirikView = null; langkahTv = null
+        cmp = null; cmpBar = null; pillTv = null
         for (i in sbs.indices) sbs[i] = null
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
@@ -302,13 +296,6 @@ class MainActivity : Activity(), wa.Events {
         val l = if (bobot > 0f) lp(0, d(52), bobot).apply { marginStart = d(4); marginEnd = d(4) } else lp(-1, d(56))
         l.topMargin = d(10)
         parent.addView(this, l)
-    }
-
-    private fun field(h: String, parent: LinearLayout = root, awal: String = "") = EditText(this).apply {
-        hint = h; setText(awal); setTextColor(gelap); setHintTextColor(redup); textSize = 15f; setSingleLine()
-        setPadding(d(16), 0, d(16), 0)
-        background = bulat(Color.WHITE, 20, Color.parseColor("#C5D7F2"))
-        parent.addView(this, lp(-1, d(48)).apply { topMargin = d(8) })
     }
 
     private fun chips(nama: List<String>, pilih: Int, parent: LinearLayout = root, f: (Int) -> Unit): LinearLayout {
@@ -460,14 +447,19 @@ class MainActivity : Activity(), wa.Events {
         lateinit var tb: Button
         tb = button("Minta kode tautan") {
             val n = normalisasi(et.text.toString())
-            if (n.length < 10) { goyang(et); note("Nomor terlalu pendek. Periksa lagi nomormu."); return@button }
+            if (n.length < 10) { goyang(et); info.setTextColor(merah); info.text = "Nomor terlalu pendek. Periksa lagi nomormu."; return@button }
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21)
             tb.isEnabled = false; tb.text = "Meminta kode..."
             info.setTextColor(redup); info.text = ""
+            mulaiLayanan()
             thread {
                 try {
+                    Wa.start(filesDir.absolutePath, this)
                     val c = Wa.pair(n)
                     runOnUiThread { kodeScreen(n, c) }
                 } catch (e: Throwable) {
+                    hentiLayanan()
                     runOnUiThread { tb.isEnabled = true; tb.text = "Minta kode tautan"; info.setTextColor(merah); info.text = ramahTaut(e) }
                 }
             }
@@ -489,7 +481,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun kodeScreen(nomor: String, kode: String) {
         layar = 2
-        screen("Masukkan kode", scroll = true, withInfo = false, back = true, aksiKembali = { connectScreen() })
+        screen("Masukkan kode", scroll = true, withInfo = false, back = true, aksiKembali = { hentiLayanan(); connectScreen() })
         val kk = kartu()
         text("Kode tautan untuk +$nomor", 13f, redup, kk).typeface = Typeface.DEFAULT_BOLD
         val baris = LinearLayout(this).apply { gravity = Gravity.CENTER; clipChildren = false }
@@ -524,11 +516,17 @@ class MainActivity : Activity(), wa.Events {
         kk.addView(br, lp(-1, -2).apply { topMargin = d(8) })
         val lk = kartu()
         text("Di HP-mu", 13f, redup, lk).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
-        listOf("Buka WhatsApp, lalu ketuk menu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu pilih Tautkan dengan nomor telepon.", "Masukkan kode di atas. Kode berlaku sebentar saja.").forEachIndexed { i, t ->
+        listOf("Buka WhatsApp, lalu ketuk menu Perangkat tertaut.", "Ketuk Tautkan perangkat, lalu pilih Tautkan dengan nomor telepon.", "Masukkan kode di atas, lalu kembali ke Pixora. Pixora tetap berjalan menunggumu.").forEachIndexed { i, t ->
             val r = LinearLayout(this)
             r.addView(TextView(this).apply { text = "${i + 1}"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = gradTombol(14) }, lp(d(28), d(28)))
             r.addView(TextView(this).apply { text = t; textSize = 14f; setTextColor(gelap); setPadding(d(12), d(2), 0, 0) }, lp(0, -2, 1f))
             lk.addView(r, lp(-1, -2).apply { topMargin = d(12) })
+        }
+        val tip = kartu()
+        text("HP Xiaomi atau sejenisnya", 13f, redup, tip).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
+        text("Agar tidak terputus saat kamu berpindah ke WhatsApp, buka setelan aplikasi Pixora, lalu atur Hemat baterai ke Tanpa batasan dan aktifkan Mulai otomatis.", 13f, gelap, tip).gravity = Gravity.START
+        button("Buka setelan aplikasi", false, tip) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Throwable) {}
         }
         info = text("", 14f, gelap).apply { setPadding(0, d(16), 0, d(6)) }
         val titik = ValueAnimator.ofInt(0, 4).apply {
@@ -546,11 +544,16 @@ class MainActivity : Activity(), wa.Events {
                 catch (e: Throwable) { runOnUiThread { ulang.isEnabled = true; ulang.text = "Minta kode baru"; titik.cancel(); info.setTextColor(merah); info.text = ramahTaut(e) } }
             }
         }
-        masuk(listOf(kk, lk))
+        masuk(listOf(kk, lk, tip))
     }
 
     // ---------- beranda ----------
+    private fun updatePill() {
+        pillTv?.text = if (terhubung) "WhatsApp terhubung" else "Menyambungkan..."
+    }
+
     private fun home() {
+        if (!linked) { connectScreen(); return }
         layar = 3
         screen(null, scroll = true, withInfo = false)
         val atas = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
@@ -559,7 +562,10 @@ class MainActivity : Activity(), wa.Events {
         val pil = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; background = bulat(kaca, 20, Color.WHITE); setPadding(d(12), d(7), d(12), d(7)) }
         val titik = View(this).apply { background = bulat(hijau2, 4) }
         pil.addView(titik, lp(d(8), d(8)))
-        pil.addView(TextView(this).apply { text = "WhatsApp terhubung"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(d(8), 0, 0, 0) })
+        val pt = TextView(this).apply { textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(d(8), 0, 0, 0) }
+        pil.addView(pt)
+        pillTv = pt
+        updatePill()
         for (a in listOf(ObjectAnimator.ofFloat(titik, View.SCALE_X, 1f, 1.7f), ObjectAnimator.ofFloat(titik, View.SCALE_Y, 1f, 1.7f), ObjectAnimator.ofFloat(titik, View.ALPHA, 1f, 0.3f))) {
             a.duration = 900; a.repeatCount = ValueAnimator.INFINITE; a.repeatMode = ValueAnimator.REVERSE; a.start(); anims.add(a)
         }
@@ -570,34 +576,101 @@ class MainActivity : Activity(), wa.Events {
         teks.setSpan(ForegroundColorSpan(hijau), aw, aw + 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val judul = TextView(this).apply { text = teks; textSize = 34f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setPadding(0, d(22), 0, d(6)) }
         root.addView(judul, lp(-1, -2))
-        val sub = TextView(this).apply { text = "Pertajam, beri lagu dan lirik, lalu kirim ke Status dari satu tempat."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
+        val sub = TextView(this).apply { text = "Perjernih dan pertajam foto dan video, lalu kirim ke Status dari satu tempat."; textSize = 14f; setTextColor(redup); setPadding(0, 0, 0, d(10)) }
         root.addView(sub, lp(-1, -2))
         val demo = FrameLayout(this).apply { background = bulat(kaca, 26, Color.WHITE); elevation = d(4).toFloat(); setPadding(d(8), d(8), d(8), d(8)) }
         demo.addView(DemoView(this), FrameLayout.LayoutParams(-1, d(210)))
         root.addView(demo, lp(-1, -2).apply { topMargin = d(8) })
         val fl = LinearLayout(this).apply { clipChildren = false }
-        listOf("Penajam", "Musik", "Lirik").forEachIndexed { i, t ->
+        listOf("Penajam", "Peredam noise", "Detail halus").forEachIndexed { i, t ->
             val c = TextView(this).apply { text = t; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); background = bulat(kaca, 21, Color.WHITE); setPadding(d(16), d(11), d(16), d(11)) }
             fl.addView(c, lp(-2, -2).apply { rightMargin = d(8) })
             loop(c, View.TRANSLATION_Y, -d(4).toFloat(), d(4).toFloat(), 1800, i * 600L)
         }
-        root.addView(fl, lp(-1, -2).apply { topMargin = d(14) })
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(fl) }, lp(-1, -2).apply { topMargin = d(14) })
         root.addView(View(this), lp(1, 0, 1f))
-        val b1 = button("Pilih foto") { pick("image/*", 1) }
-        val b2 = button("Pilih video", false) { pick("video/*", 1) }
+        val b1 = button("Pilih foto") { galeri(1) }
+        val b2 = button("Pilih video", false) { galeri(2) }
         val ket = text("Diproses di HP-mu. Baru diunggah saat kamu menekan Kirim.", 12f, redup)
-        masuk(listOf(atas, judul, sub, demo, fl, b1, b2, ket))
+        masuk(listOf(atas, judul, sub, demo, b1, b2, ket))
     }
 
-    private fun resetMusik() {
-        hentikanPutar()
-        cariGen++
-        music = null; musicJudul = ""; musicArtis = ""; musicBerkas = ""; musicDurUs = 0; musicStartMs = 0; puncak = null
-        volMusik = 80; volAsli = 100; asliMute = false; durFoto = 15
-        lirik = null; lirikOn = true; lirikGeser = 0; gl = GayaLirik(); lirikSumber = ""; lirikPerkiraan = false; lirikStatus = 0; lirikCatatan = ""
+    private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
+
+    private fun kembali() { player?.release(); player = null; vEfek = null; resetMedia(); home() }
+
+    // ---------- galeri di dalam Pixora ----------
+    private var gridAdapter: GaleriAdapter? = null
+    private var kosongTv: TextView? = null
+
+    private fun izinMedia(): Boolean = when {
+        Build.VERSION.SDK_INT >= 34 -> checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT >= 33 -> checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        else -> checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun kembali() { player?.release(); player = null; vEfek = null; resetMusik(); home() }
+    private fun izinPenuh(): Boolean = if (Build.VERSION.SDK_INT >= 33)
+        checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+    else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun mintaIzin() {
+        val p = when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        requestPermissions(p, 20)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 20 && layar == 5) galeri(galeriFilter)
+    }
+
+    private fun terapGrid() {
+        val l = when (galeriFilter) { 1 -> galeriData.filter { !it.video }; 2 -> galeriData.filter { it.video }; else -> galeriData }
+        gridAdapter?.data = l
+        gridAdapter?.notifyDataSetChanged()
+        kosongTv?.text = if (l.isEmpty()) "Belum ada ${when (galeriFilter) { 1 -> "foto"; 2 -> "video"; else -> "foto atau video" }} yang bisa ditampilkan." else ""
+    }
+
+    private fun galeri(filter: Int) {
+        layar = 5; galeriFilter = filter
+        screen("Pilih media", scroll = false, withInfo = false, back = true, aksiKembali = { home() })
+        if (!izinMedia()) {
+            val k = kartu()
+            text("Pixora butuh izin membaca foto dan video agar bisa menampilkan galerimu di sini.", 14f, gelap, k)
+            button("Beri izin", true, k) { mintaIzin() }
+            button("Cari lewat berkas", false, k) { pick(if (filter == 2) "video/*" else "image/*", 1) }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 34 && !izinPenuh()) {
+            val k = kartu()
+            text("Hanya foto dan video yang kamu izinkan yang tampil.", 13f, gelap, k)
+            button("Izinkan semua", false, k) { mintaIzin() }
+        }
+        chips(listOf("Semua", "Foto", "Video"), filter) { galeriFilter = it; terapGrid() }
+        val sisi = (resources.displayMetrics.widthPixels - d(36) - 2 * d(4)) / 3
+        val adp = GaleriAdapter(this, emptyList(), sisi)
+        gridAdapter = adp
+        val grid = GridView(this).apply {
+            numColumns = 3; horizontalSpacing = d(4); verticalSpacing = d(4)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            adapter = adp
+            setOnItemClickListener { _, _, pos, _ -> val it = adp.data[pos]; mulaiMedia(it.uri, it.video) }
+        }
+        root.addView(grid, lp(-1, 0, 1f).apply { topMargin = d(8) })
+        kosongTv = text("Memuat galeri...", 13f, redup)
+        thread {
+            val data = GaleriData.muat(this)
+            runOnUiThread { if (layar == 5) { galeriData = data; terapGrid() } }
+        }
+    }
 
     // ---------- editor ----------
     private fun editor() {
@@ -617,7 +690,7 @@ class MainActivity : Activity(), wa.Events {
         cv.onZoom = { z -> if (z > 1f) note("Zoom ${"%.1f".format(z)}x. Ketuk dua kali untuk kembali.") }
         if (!isVideo) cv.set(prevSrc ?: orig!!, null)
         note("Cubit untuk zoom. Geser garis untuk membandingkan.")
-        root.addView(tabBar(listOf("Alat", if (isVideo) "Video" else "Hasil", "Musik", "Lirik"), 0) { tab = it; tampilTab() }, lp(-1, d(52)))
+        root.addView(tabBar(listOf("Alat", if (isVideo) "Video" else "Hasil"), 0) { tab = it; tampilTab() }, lp(-1, d(52)))
         panelBox = FrameLayout(this).apply { background = bulat(kaca, 24, Color.WHITE) }
         root.addView(panelBox, lp(-1, (resources.displayMetrics.heightPixels * 0.30f).toInt()).apply { topMargin = d(8) })
         val aksi = LinearLayout(this)
@@ -629,27 +702,10 @@ class MainActivity : Activity(), wa.Events {
         if (!isVideo) refreshPreview()
     }
 
-    private fun dasarLirik(): Bitmap? = if (isVideo) videoFrame else (prevAfter ?: prevSrc)
-
     private fun pilihPreview() {
         previewBox.removeAllViews()
-        lirikView = null
-        val dasar = dasarLirik()
         val p = player
-        if (music != null && dasar != null && (tab == 3 || (tab == 2 && !isVideo))) {
-            p?.pause()
-            val lv = LirikPreviewView(this)
-            lv.dasar = dasar
-            lv.baris = if (lirikOn) lirik else listOf(Baris(0, ""))
-            lv.gaya = gl; lv.geserUs = lirikGeser * 100_000L
-            lv.waktuUs = musicStartMs * 1000L + 1_000_000L
-            lv.memutar = mp != null
-            lv.progres = 0f
-            lv.onTap = { putarPratinjau(); lv.memutar = mp != null; lv.invalidate() }
-            lirikView = lv
-            previewBox.addView(lv, FrameLayout.LayoutParams(-1, -1))
-            note("Ketuk untuk memutar lagu. Geser lirik untuk memindahkan, cubit untuk mengubah ukuran.")
-        } else if (isVideo && p != null && (tab == 0 || tab == 2)) {
+        if (isVideo && p != null && tab == 0) {
             previewBox.addView(buatPemutar(p), FrameLayout.LayoutParams(-1, -1))
             note("Ketuk untuk memutar. Geser garis untuk membandingkan sebelum dan sesudah.")
         } else {
@@ -662,18 +718,17 @@ class MainActivity : Activity(), wa.Events {
         if (layar != 4 || !::previewBox.isInitialized) return
         panelBox.removeAllViews()
         for (i in sbs.indices) sbs[i] = null
-        gel = null; langkahTv = null
         pilihPreview()
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(16), d(4), d(16), d(14)) }
         panelBox.addView(ScrollView(this).apply { addView(col) }, FrameLayout.LayoutParams(-1, -1))
-        when (tab) { 0 -> tabAlat(col); 1 -> tabHasil(col); 2 -> tabMusik(col); else -> tabLirik(col) }
+        if (tab == 0) tabAlat(col) else tabHasil(col)
     }
 
     private fun ubah(a: Atur) { atur = a; if (isVideo) sinkronEfek() }
 
     private fun sinkronEfek() {
         val a = atur
-        vEfek?.let { it.tajam = a.tajam / 100f * 1.6f; it.noise = a.noise / 100f; it.kontras = a.kontras / 100f * 0.35f; it.warna = a.warna / 100f * 0.6f }
+        vEfek?.let { it.tajam = a.tajam / 100f * 2.0f; it.noise = a.noise / 100f; it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f }
         segarkanVideo()
     }
 
@@ -700,10 +755,10 @@ class MainActivity : Activity(), wa.Events {
         val l = m.lowercase()
         val isi = when {
             e is OutOfMemoryError || "outofmemory" in l -> "Memori HP tidak cukup untuk file sebesar ini. Pilih batas ukuran lebih kecil lalu jernihkan lagi."
-            "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil, misalnya 16 MB."
+            "413" in l || "too large" in l || "entity" in l -> "File terlalu besar untuk Status. Pilih batas ukuran yang lebih kecil."
             "timeout" in l || "deadline" in l || "timed out" in l -> "Koneksi lambat atau terputus saat mengunggah. Coba lagi dengan koneksi yang lebih baik."
             "resolve" in l || "no such host" in l || "network" in l || "connection" in l -> "Tidak ada koneksi internet yang stabil."
-            "belum tersambung" in l || "not logged" in l -> "WhatsApp belum tersambung. Tautkan ulang di layar awal."
+            "belum tersambung" in l || "not logged" in l -> "WhatsApp belum tersambung. Tunggu sebentar lalu coba lagi, atau tautkan ulang."
             else -> "Gagal mengirim ke Status."
         }
         return "$isi\nKode: ${m.take(120)}"
@@ -711,14 +766,14 @@ class MainActivity : Activity(), wa.Events {
 
     private fun siapkanPemutar() {
         player?.release()
-        val a = atur
-        val ef = JernihEffect(a.tajam / 100f * 1.6f, a.noise / 100f, a.kontras / 100f * 0.35f, a.warna / 100f * 0.6f)
+        val ef = efek(atur)
         ef.split = 0.5f
         vEfek = ef
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
         p.setVideoEffects(listOf<Effect>(ef))
         p.repeatMode = Player.REPEAT_MODE_ONE
+        p.volume = if (asliMute) 0f else volAsli / 100f
         p.prepare()
         p.playWhenReady = false
         player = p
@@ -780,20 +835,34 @@ class MainActivity : Activity(), wa.Events {
         return box
     }
 
+    private fun dariKejernihan(v: Int) = Atur(25 + v * 70 / 100, v * 70 / 100, 15 + v * 25 / 100, v * 28 / 100, v * 25 / 100)
+
     private fun tabAlat(col: LinearLayout) {
-        chips(listOf("Otomatis", "Foto", "Potret", "Teks", "Malam"), 0, col) { i ->
+        chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), 0, col) { i ->
             setAtur(if (i == 0) autoAtur else preset[i - 1])
             if (!isVideo) refreshPreview()
         }
         val stop = { if (!isVideo) refreshPreview() }
+        slider(col, "Kejernihan", ((atur.tajam - 25) * 100 / 70).coerceIn(0, 100), onVal = { v ->
+            val a = dariKejernihan(v)
+            val vals = intArrayOf(a.tajam, a.detail, a.noise, a.kontras, a.warna)
+            for (i in 0..4) sbs[i]?.progress = vals[i]
+            atur = a
+            if (isVideo) sinkronEfek()
+        }, onStop = stop)
         sbs[0] = slider(col, "Pertajam", atur.tajam, onVal = { ubah(atur.copy(tajam = it)) }, onStop = stop)
-        if (!isVideo) sbs[1] = slider(col, "Detail halus", atur.detail, onVal = { ubah(atur.copy(detail = it)) }, onStop = stop)
+        sbs[1] = slider(col, "Detail halus", atur.detail, onVal = { ubah(atur.copy(detail = it)) }, onStop = stop)
         sbs[2] = slider(col, "Kurangi noise", atur.noise, onVal = { ubah(atur.copy(noise = it)) }, onStop = stop)
         sbs[3] = slider(col, "Kontras", atur.kontras, onVal = { ubah(atur.copy(kontras = it)) }, onStop = stop)
         sbs[4] = slider(col, "Warna hidup", atur.warna, onVal = { ubah(atur.copy(warna = it)) }, onStop = stop)
     }
 
     private fun tabHasil(col: LinearLayout) {
+        if (isVideo) {
+            text("Suara asli video", 14f, gelap, col).gravity = Gravity.START
+            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col) { asliMute = it == 1; player?.volume = if (asliMute) 0f else volAsli / 100f }
+            slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it; if (!asliMute) player?.volume = it / 100f })
+        }
         text("Resolusi hasil", 14f, gelap, col).gravity = Gravity.START
         val ket = text("", 13f, redup, col)
         ket.gravity = Gravity.START
@@ -826,8 +895,6 @@ class MainActivity : Activity(), wa.Events {
                         thread { frameAt(u, tPos)?.let { f -> videoFrame = f; runOnUiThread { cmp?.set(f, null) } } }
                     }
                 })
-        }
-        if (isVideo || music != null) {
             val sb = slider(col, "Periksa hasil", 0, fmt = { "$it%" }, onVal = {}, onStop = {})
             sb.isEnabled = cmpFile != null
             sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -836,373 +903,9 @@ class MainActivity : Activity(), wa.Events {
                 override fun onStopTrackingTouch(s: SeekBar) { bandingkan(s.progress) }
             })
             cmpBar = sb
+            button("Pratinjau 3 detik", false, col) { exportVideo(tPos, 3000, true) }
         }
-        if (isVideo) button("Pratinjau 3 detik", false, col) { exportVideo(tPos, 3000, true) }
         button("Reset zoom", false, col) { cmp?.reset() }
-    }
-
-    // ---------- musik dan lirik ----------
-    private fun wkt(ms: Long): String { val s = max(0L, ms) / 1000; return "${s / 60}:${"%02d".format(s % 60)}" }
-    private fun klipMs(): Long = if (isVideo) min(60_000L, max(1000L, durUs / 1000)) else durFoto * 1000L
-    private fun durMs(): Long = max(1000L, musicDurUs / 1000)
-
-    private fun lencana(): TextView = TextView(this).apply {
-        textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setPadding(d(11), d(5), d(11), d(5))
-        when (lirikStatus) {
-            1 -> { text = "Mencari lirik..."; setTextColor(hijau); background = bulat(Color.parseColor("#E3EEFF"), 14) }
-            2 -> {
-                text = if (lirikPerkiraan) "Lirik perkiraan" else "Lirik ditemukan"
-                setTextColor(if (lirikPerkiraan) Color.parseColor("#8A5A00") else hijau)
-                background = bulat(Color.parseColor(if (lirikPerkiraan) "#FFF1D6" else "#E3EEFF"), 14)
-            }
-            3 -> { text = "Lirik tidak ditemukan"; setTextColor(merah); background = bulat(Color.parseColor("#FFE9E6"), 14) }
-            4 -> { text = "Tanpa lirik"; setTextColor(redup); background = bulat(Color.parseColor("#E8EEF8"), 14) }
-            else -> { text = "Belum dicari"; setTextColor(redup); background = bulat(Color.parseColor("#E8EEF8"), 14) }
-        }
-    }
-
-    private fun tabMusik(col: LinearLayout) {
-        rowsLirik = emptyList(); barisSorot = -2
-        if (isVideo) {
-            text("Suara asli video", 14f, gelap, col).gravity = Gravity.START
-            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col) { asliMute = it == 1 }
-            slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it })
-        }
-        if (music == null) {
-            button("Pilih file lagu", true, col) { pick("audio/*", 2) }
-            button("Ambil audio dari video", false, col) { pick("video/*", 5) }
-            text("Lagu diambil dari perangkatmu. Pixora membaca judul dan artis lagu, lalu mencarikan liriknya otomatis.", 12f, redup, col).gravity = Gravity.START
-            return
-        }
-        val sc = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val kiri = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        kiri.addView(TextView(this).apply { text = musicJudul; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(gelap); setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
-        kiri.addView(TextView(this).apply { text = (if (musicArtis.isBlank()) "" else "$musicArtis. ") + "Durasi ${wkt(durMs())}"; textSize = 12f; setTextColor(redup); setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
-        sc.addView(kiri, lp(0, -2, 1f))
-        sc.addView(lencana())
-        col.addView(sc, lp(-1, -2).apply { topMargin = d(8) })
-        when (lirikStatus) {
-            1 -> langkahTv = text(lirikCatatan, 12f, redup, col).apply { gravity = Gravity.START }
-            3 -> galatLirik(col)
-            2 -> if (lirikPerkiraan) text("Lirik ini tidak punya waktu, jadi dibagi rata di sepanjang lagu. Hasilnya perkiraan dan kurang tepat. Pilih file .lrc di tab Lirik untuk hasil yang tepat.", 12f, Color.parseColor("#8A5A00"), col).gravity = Gravity.START
-        }
-        val g = GelombangView(this)
-        gel = g
-        g.puncak = puncak; g.durMs = durMs(); g.klipMs = klipMs(); g.mulaiMs = musicStartMs
-        col.addView(g, lp(-1, d(84)).apply { topMargin = d(10) })
-        val lab = text("", 13f, gelap, col)
-        val label = { lab.text = "Mulai ${wkt(musicStartMs)}    Selesai ${wkt(min(musicStartMs + klipMs(), durMs()))}    Durasi video ${wkt(klipMs())}" }
-        perbaruiLabel = label
-        label()
-        g.onMulai = { ms ->
-            musicStartMs = ms; label()
-            try { mp?.seekTo(ms.toInt()) } catch (e: Exception) {}
-            lirik?.let { warnaiBaris(LirikRender.idxAt(it, ms * 1000L + 400_000L)) }
-        }
-        lateinit var bp: Button
-        bp = button(if (mp != null) "Henti" else "Putar dari ${wkt(musicStartMs)}", false, col) {
-            putarPratinjau(); bp.text = if (mp != null) "Henti" else "Putar dari ${wkt(musicStartMs)}"
-        }
-        slider(col, "Volume musik", volMusik, onVal = { volMusik = it; try { mp?.setVolume(it / 100f, it / 100f) } catch (e: Exception) {} })
-        if (!isVideo) slider(col, "Durasi video", durFoto - 5, maks = 55, fmt = { "${it + 5} dtk" },
-            onVal = { durFoto = it + 5; g.klipMs = klipMs(); label(); g.invalidate(); lirik?.let { l -> warnaiBaris(barisSorot.coerceAtLeast(-1).let { b -> if (b < l.size) b else -1 }) } })
-        if (lirikStatus == 2 && lirik != null && lirikOn) daftarLirik(col)
-        button("Ganti lagu", false, col) { pick("audio/*", 2) }
-        button("Hapus musik", false, col) { hentikanPutar(); resetMusik(); tampilTab() }
-    }
-
-    private fun galatLirik(col: LinearLayout) {
-        val k = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = bulat(Color.parseColor("#FFF1EF"), 18, Color.parseColor("#FFD2CC")); setPadding(d(14), d(12), d(14), d(14)) }
-        k.addView(TextView(this).apply { text = "Lirik tidak ditemukan"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(merah) })
-        k.addView(TextView(this).apply { text = lirikCatatan; textSize = 13f; setTextColor(gelap); setPadding(0, d(4), 0, 0) })
-        val et = field("Coba judul lain", k, musicJudul)
-        button("Cari ulang", true, k) { cariLirikOtomatis(et.text.toString()) }
-        chips(listOf("File .lrc", "Folder lagu", "Lanjut tanpa lirik"), -1, k) { i ->
-            when (i) {
-                0 -> pick("*/*", 3)
-                1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4)
-                else -> { cariGen++; lirikOn = false; lirik = null; lirikStatus = 4; tampilTab() }
-            }
-        }
-        col.addView(k, lp(-1, -2).apply { topMargin = d(10) })
-    }
-
-    private fun daftarLirik(col: LinearLayout) {
-        val l = lirik ?: return
-        text("Lirik. Ketuk baris untuk memulai lagu dari sana.", 13f, gelap, col).apply { gravity = Gravity.START; typeface = Typeface.DEFAULT_BOLD }
-        val kotak = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val rows = ArrayList<LinearLayout>()
-        for (i in 0 until min(l.size, 300)) {
-            val b = l[i]
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(d(12), d(6), d(12), d(6)); minimumHeight = d(44); isClickable = true
-                setOnClickListener { pilihDariBaris(i) }
-                tekan()
-            }
-            row.addView(TextView(this).apply { text = wkt(b.us / 1000); textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(redup) }, lp(d(40), -2))
-            row.addView(TextView(this).apply { text = if (b.teks.isBlank()) "..." else b.teks; textSize = 15f; setTextColor(gelap) }, lp(0, -2, 1f))
-            kotak.addView(row, lp(-1, -2))
-            rows.add(row)
-        }
-        col.addView(kotak, lp(-1, -2).apply { topMargin = d(6) })
-        rowsLirik = rows
-        warnaiBaris(LirikRender.idxAt(l, musicStartMs * 1000L + 400_000L))
-    }
-
-    private fun warnaiBaris(now: Int) {
-        val l = lirik ?: return
-        val mulai = musicStartMs
-        val akhir = musicStartMs + klipMs()
-        rowsLirik.forEachIndexed { i, row ->
-            if (i >= l.size) return@forEachIndexed
-            val ms = l[i].us / 1000
-            val dalam = ms in mulai..akhir
-            val waktu = row.getChildAt(0) as TextView
-            val teks = row.getChildAt(1) as TextView
-            if (i == now) {
-                row.background = gradTombol(16)
-                waktu.setTextColor(Color.parseColor("#DCEBFF")); teks.setTextColor(Color.WHITE); teks.typeface = Typeface.DEFAULT_BOLD
-            } else {
-                row.background = null
-                waktu.setTextColor(redup)
-                teks.setTextColor(if (dalam) gelap else Color.parseColor("#7C93BA")); teks.typeface = Typeface.DEFAULT
-            }
-        }
-        barisSorot = now
-    }
-
-    private fun pilihDariBaris(i: Int) {
-        val l = lirik ?: return
-        val maks = max(0L, durMs() - klipMs())
-        val s = (l[i].us / 1000 - 300).coerceIn(0L, maks)
-        musicStartMs = s
-        gel?.let { it.mulaiMs = s; it.invalidate() }
-        perbaruiLabel?.invoke()
-        try { mp?.seekTo(s.toInt()) } catch (e: Exception) {}
-        lirikView?.let { it.waktuUs = s * 1000L + 1_000_000L; it.invalidate() }
-        warnaiBaris(LirikRender.idxAt(l, s * 1000L + 400_000L))
-        getar(longArrayOf(0, 15))
-    }
-
-    private fun tabLirik(col: LinearLayout) {
-        if (music == null) {
-            text("Pilih lagu dulu di tab Musik. Lirik dicari otomatis dari judul dan artis lagu.", 14f, redup, col).gravity = Gravity.START
-            return
-        }
-        val sc = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        sc.addView(TextView(this).apply { text = "Sumber: " + (if (lirikSumber.isBlank()) "belum ada" else lirikSumber); textSize = 13f; setTextColor(redup) }, lp(0, -2, 1f))
-        sc.addView(lencana())
-        col.addView(sc, lp(-1, -2).apply { topMargin = d(6) })
-        if (lirikStatus == 1) langkahTv = text(lirikCatatan, 12f, redup, col).apply { gravity = Gravity.START }
-        if (lirikStatus == 3) galatLirik(col)
-        chips(listOf("Cari online", "File .lrc", "Folder lagu", "Dalam lagu"), -1, col) { i ->
-            when (i) {
-                0 -> cariLirikOtomatis()
-                1 -> pick("*/*", 3)
-                2 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4)
-                else -> muatTertanam()
-            }
-        }
-        lateinit var bp: Button
-        bp = button(if (mp != null) "Henti" else "Putar pratinjau", false, col) {
-            putarPratinjau(); bp.text = if (mp != null) "Henti" else "Putar pratinjau"
-        }
-        text("Gaya", 14f, gelap, col).gravity = Gravity.START
-        chips(listOf("Satu baris", "Tiga baris", "Kartu kaca"), gl.gaya, col) { gl.gaya = it; lirikView?.invalidate() }
-        text("Warna", 14f, gelap, col).gravity = Gravity.START
-        chips(listOf("Putih", "Kuning", "Biru muda"), gl.warna, col) { gl.warna = it; lirikView?.invalidate() }
-        slider(col, "Ukuran", ((gl.skala * 100).toInt() - 40).coerceIn(0, 260), maks = 260, fmt = { "${it + 40}%" },
-            onVal = { gl.skala = (it + 40) / 100f; lirikView?.invalidate() })
-        text("Tampilkan lirik", 14f, gelap, col).gravity = Gravity.START
-        chips(listOf("Hidup", "Mati"), if (lirikOn) 0 else 1, col) { lirikOn = it == 0; pilihPreview() }
-        slider(col, "Geser waktu lirik", 50 + lirikGeser, fmt = { "%.1f dtk".format((it - 50) / 10f) },
-            onVal = { lirikGeser = it - 50; lirikView?.geserUs = lirikGeser * 100_000L; lirikView?.invalidate() })
-        text("Angka plus membuat lirik muncul lebih cepat, minus lebih lambat.", 12f, redup, col).gravity = Gravity.START
-        button("Reset posisi dan ukuran", false, col) { gl.px = 0.5f; gl.py = 0.78f; gl.skala = 1f; tampilTab() }
-    }
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            val p = mp ?: return
-            try {
-                val pos = p.currentPosition.toLong()
-                if (pos >= musicStartMs + klipMs()) p.seekTo(musicStartMs.toInt())
-                gel?.let { it.posisiMs = pos; it.invalidate() }
-                lirikView?.let {
-                    it.waktuUs = pos * 1000L; it.memutar = true
-                    it.progres = ((pos - musicStartMs).toFloat() / max(1L, klipMs())).coerceIn(0f, 1f)
-                    it.invalidate()
-                }
-                val l = lirik
-                if (l != null && rowsLirik.isNotEmpty()) {
-                    val i = LirikRender.idxAt(l, pos * 1000L + lirikGeser * 100_000L)
-                    if (i != barisSorot) warnaiBaris(i)
-                }
-            } catch (e: Exception) {}
-            pewaktu.postDelayed(this, 33)
-        }
-    }
-
-    private fun putarPratinjau() {
-        if (mp != null) { hentikanPutar(); return }
-        val u = music ?: return
-        try {
-            mp = MediaPlayer().apply {
-                setDataSource(this@MainActivity, u)
-                setOnPreparedListener { it.seekTo(musicStartMs.toInt()); it.setVolume(volMusik / 100f, volMusik / 100f); it.start(); pewaktu.post(ticker) }
-                setOnErrorListener { _, _, _ -> hentikanPutar(); true }
-                prepareAsync()
-            }
-        } catch (e: Exception) { hentikanPutar() }
-    }
-
-    private fun hentikanPutar() {
-        pewaktu.removeCallbacks(ticker)
-        try { mp?.release() } catch (e: Exception) {}
-        mp = null
-        gel?.let { it.posisiMs = -1; it.invalidate() }
-        lirikView?.let { it.memutar = false; it.waktuUs = musicStartMs * 1000L + 1_000_000L; it.progres = 0f; it.invalidate() }
-    }
-
-    private fun ambilAudioVideo(u: Uri) {
-        val nama = namaBerkas(u)
-        val f = File(cacheDir, "audio_video.m4a")
-        f.delete()
-        note("Mengambil audio dari video...")
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(u)).setRemoveVideo(true).build()
-        Transformer.Builder(this).setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(c: Composition, r: ExportResult) { thread { setMusik(Uri.fromFile(f), "", "", nama) } }
-                override fun onError(c: Composition, r: ExportResult, e: ExportException) { note("Gagal mengambil audio: ${e.message}") }
-            }).build().start(Composition.Builder(listOf(EditedMediaItemSequence(listOf(item), false))).build(), f.absolutePath)
-    }
-
-    private fun bacaTeks(u: Uri): String = contentResolver.openInputStream(u)!!.bufferedReader().use { it.readText() }
-
-    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
-
-    private fun cariLrc(tree: Uri, nama: String): Uri? {
-        val antre = ArrayDeque<String>()
-        antre.add(DocumentsContract.getTreeDocumentId(tree))
-        var cek = 0
-        val target = norm(nama)
-        if (target.isEmpty()) return null
-        while (antre.isNotEmpty() && cek < 4000) {
-            val id = antre.removeFirst()
-            val anak = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
-            contentResolver.query(anak, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    cek++
-                    val did = c.getString(0)
-                    val n = c.getString(1) ?: ""
-                    val m = c.getString(2) ?: ""
-                    if (m == DocumentsContract.Document.MIME_TYPE_DIR) antre.add(did)
-                    else if (n.endsWith(".lrc", true) && norm(n.substringBeforeLast('.')) == target) return DocumentsContract.buildDocumentUriUsingTree(tree, did)
-                }
-            }
-        }
-        return null
-    }
-
-    private fun setLangkah(g: Int, s: String) {
-        if (g != cariGen) return
-        runOnUiThread { lirikCatatan = s; langkahTv?.text = s }
-    }
-
-    private fun muatTertanam() {
-        val u = music ?: return
-        note("Membaca lirik dari dalam lagu...")
-        thread {
-            val r = try { LirikTertanam.baca(this, u) } catch (e: Throwable) { null }
-            runOnUiThread {
-                if (r == null) note("Lagu ini tidak menyimpan lirik bertanda waktu.")
-                else { lirik = r; lirikSumber = "dalam lagu"; lirikStatus = 2; lirikPerkiraan = false; lirikOn = true; note("Lirik dimuat: ${r.size} baris"); tampilTab() }
-            }
-        }
-    }
-
-    /** Urutan: internet (beberapa variasi judul), isi file lagu, folder lagu, lalu lirik tanpa waktu dibagi rata. */
-    private fun cariLirikOtomatis(judulManual: String? = null) {
-        val u = music ?: return
-        val g = ++cariGen
-        val judul = judulManual?.trim()?.takeIf { it.isNotBlank() } ?: musicJudul
-        val artis = if (judulManual != null) "" else musicArtis
-        val berkas = musicBerkas
-        val dur = (musicDurUs / 1_000_000L).toInt()
-        val durMsLagu = musicDurUs / 1000
-        lirikStatus = 1; lirikCatatan = "Membaca judul dan artis lagu..."; lirik = null; lirikPerkiraan = false; lirikOn = true
-        if (layar == 4 && (tab == 2 || tab == 3)) tampilTab()
-        thread {
-            var hasil: HasilLirik? = null
-            var internetGagal = false
-            try { hasil = LirikCari.cari(judul, artis, berkas, dur) { s -> setLangkah(g, s) } } catch (e: Throwable) { internetGagal = true }
-            var l: List<Baris>? = hasil?.sinkron
-            var sumber = if (l != null) "internet" else ""
-            val polos = hasil?.polos
-            if (l == null) {
-                setLangkah(g, "Memeriksa isi file lagu...")
-                try { l = LirikTertanam.baca(this, u); if (l != null) sumber = "dalam lagu" } catch (e: Throwable) {}
-            }
-            if (l == null) {
-                val t = getSharedPreferences("pixora", Context.MODE_PRIVATE).getString("pohon", null)
-                if (t != null) {
-                    setLangkah(g, "Memeriksa folder lagu...")
-                    try {
-                        val f = cariLrc(Uri.parse(t), berkas) ?: cariLrc(Uri.parse(t), judul)
-                        if (f != null) { val p = Lirik.parse(bacaTeks(f)); if (p.isNotEmpty()) { l = p; sumber = "folder lagu" } }
-                    } catch (e: Throwable) {}
-                }
-            }
-            var perkiraan = false
-            if (l == null && polos != null && polos.isNotEmpty()) {
-                val b = Lirik.bagiRata(polos, durMsLagu)
-                if (b.isNotEmpty()) { l = b; sumber = "internet, tanpa waktu"; perkiraan = true }
-            }
-            val akhir = l; val sm = sumber; val pk = perkiraan; val gagalNet = internetGagal
-            runOnUiThread {
-                if (g != cariGen || music != u) return@runOnUiThread
-                if (akhir != null && akhir.isNotEmpty()) {
-                    lirik = akhir; lirikSumber = sm; lirikPerkiraan = pk; lirikStatus = 2
-                    note(if (pk) "Lirik tanpa waktu ditemukan. Dibagi rata sebagai perkiraan." else "Lirik ditemukan: ${akhir.size} baris ($sm)")
-                } else {
-                    lirik = null; lirikStatus = 3
-                    lirikCatatan = if (gagalNet) "Tidak bisa mencari di internet karena koneksi bermasalah, dan lirik juga tidak ada di file lagu atau folder lagu. Periksa koneksi lalu cari ulang."
-                    else "Sudah dicoba: judul, judul dan artis, nama file, isi file lagu, dan folder lagu. Coba judul lain, atau pilih file .lrc."
-                    note("Lirik tidak ditemukan")
-                }
-                if (layar == 4) tampilTab()
-            }
-        }
-    }
-
-    private fun setMusik(u: Uri, judul: String, artis: String, berkas: String) {
-        var j = judul; var a = artis
-        var dur = 0L
-        try {
-            val m = MediaMetadataRetriever()
-            m.setDataSource(this, u)
-            dur = (m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) * 1000
-            if (j.isBlank()) j = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: ""
-            if (a.isBlank()) a = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: ""
-            m.release()
-        } catch (e: Exception) {}
-        if (j.isBlank()) j = LirikCari.bersih(berkas).ifBlank { berkas }
-        val jj = j; val aa = a; val dd = dur
-        runOnUiThread {
-            hentikanPutar()
-            music = u; musicJudul = jj; musicArtis = aa; musicBerkas = berkas; musicDurUs = dd; musicStartMs = 0; puncak = null
-            lirik = null; lirikSumber = ""; lirikPerkiraan = false; lirikOn = true; lirikStatus = 0
-            gl.judul = jj
-            if (layar == 4) { note("Musik dipilih: $jj"); }
-            cariLirikOtomatis()
-            if (layar == 4) tampilTab()
-        }
-        thread {
-            try {
-                val p = Gelombang.hitung(this, u, 240)
-                runOnUiThread { if (music == u) { puncak = p; gel?.let { it.puncak = p; it.invalidate() } } }
-            } catch (e: Throwable) {}
-        }
     }
 
     private fun kirimDialog() {
@@ -1211,19 +914,6 @@ class MainActivity : Activity(), wa.Events {
         AlertDialog.Builder(this).setTitle("Kirim ke Status").setView(et)
             .setPositiveButton("Kirim") { _, _ -> send(et.text.toString()) }
             .setNegativeButton("Batal", null).show()
-    }
-
-    private fun namaBerkas(u: Uri): String {
-        var n = ""
-        try {
-            contentResolver.query(u, null, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (i >= 0) n = c.getString(i) ?: ""
-                }
-            }
-        } catch (e: Exception) {}
-        return n
     }
 
     private fun targetFoto(): Pair<Int, Int> {
@@ -1244,11 +934,7 @@ class MainActivity : Activity(), wa.Events {
             try {
                 val r = Enhancer.jernihkan(src, a, src.width, src.height)
                 runOnUiThread {
-                    if (g == gen) {
-                        prevAfter = r; cmp?.set(src, r)
-                        lirikView?.let { it.dasar = r; it.invalidate() }
-                        note("Pratinjau siap. Tekan Terapkan HD untuk hasil penuh.")
-                    }
+                    if (g == gen) { prevAfter = r; cmp?.set(src, r); note("Pratinjau siap. Tekan Terapkan HD untuk hasil penuh.") }
                 }
             } catch (e: Throwable) { note("Gagal: ${e.message}") }
         }
@@ -1270,9 +956,10 @@ class MainActivity : Activity(), wa.Events {
                     sibuk = false
                     gen++
                     cmp?.set(o, r)
-                    if (music != null) exportFotoMusik(f) else { out = f; note("Sudah HD $w x $h. Cubit foto untuk memeriksa detail.") }
+                    out = f
+                    note("Sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB). Cubit foto untuk memeriksa detail.")
                 }
-            } catch (e: Throwable) { sibuk = false; note("Gagal: ${e.message}") }
+            } catch (e: Throwable) { sibuk = false; note("Gagal: ${ramah(e)}") }
         }
     }
 
@@ -1288,9 +975,9 @@ class MainActivity : Activity(), wa.Events {
         val f = cmpFile ?: return
         val t = cmpDurUs * pct / 100
         val off = cmpOffsetUs
-        val u = media
+        val u = media ?: return
         thread {
-            val b = if (isVideo && u != null) frameAt(u, off + t) else orig
+            val b = frameAt(u, off + t)
             val a = frameAt(Uri.fromFile(f), t)
             if (b != null && a != null) runOnUiThread { cmp?.set(b, a) }
         }
@@ -1302,21 +989,6 @@ class MainActivity : Activity(), wa.Events {
         p.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(v))
         p.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(v))
         return listOf<AudioProcessor>(p)
-    }
-
-    private fun lirikFx(w: Int, h: Int): List<Effect> {
-        val l = lirik
-        if (!lirikOn || music == null || l == null || l.isEmpty()) return listOf()
-        val geser = musicStartMs * 1000L + lirikGeser * 100_000L
-        val g = gl.salin()
-        if (g.gaya != 2) g.judul = ""
-        return listOf<Effect>(OverlayEffect(listOf<TextureOverlay>(LirikOverlay(l, geser, w, h, g, true), LirikOverlay(l, geser, w, h, g, false))))
-    }
-
-    private fun musikItem(): EditedMediaItem {
-        val klip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(musicStartMs).build()
-        val mi = MediaItem.Builder().setUri(music!!).setClippingConfiguration(klip).build()
-        return EditedMediaItem.Builder(mi).setRemoveVideo(true).setEffects(Effects(volume(volMusik / 100f), listOf())).build()
     }
 
     private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean) {
@@ -1332,24 +1004,19 @@ class MainActivity : Activity(), wa.Events {
         val klip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(startUs / 1000).setEndPositionMs(startUs / 1000 + lenMs).build()
         val item = MediaItem.Builder().setUri(u).setClippingConfiguration(klip).build()
-        val a = atur
-        val fx = mutableListOf<Effect>(
+        val fx = listOf<Effect>(
+            FrameDropEffect.createDefaultFrameDropEffect(30f),
             Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT),
-            JernihEffect(a.tajam / 100f * 1.6f, a.noise / 100f, a.kontras / 100f * 0.35f, a.warna / 100f * 0.6f)
+            efek(atur)
         )
-        fx.addAll(lirikFx(w, h))
         val main = EditedMediaItem.Builder(item)
             .setEffects(Effects(if (asliMute) listOf() else volume(volAsli / 100f), fx))
             .setRemoveAudio(asliMute).build()
-        val seq = mutableListOf(EditedMediaItemSequence(listOf(main), false))
-        if (music != null) seq.add(EditedMediaItemSequence(listOf(musikItem()), true))
         val f = File(cacheDir, if (pratinjau) "pv.mp4" else "hd.mp4")
         f.delete()
-        val enc = DefaultEncoderFactory.Builder(this)
-            .setRequestedVideoEncoderSettings(
-                VideoEncoderSettings.Builder().setBitrate(br)
-                    .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR).build())
-            .setEnableFallback(true).build()
+        val vs = VideoEncoderSettings.Builder().setBitrate(br).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+        if (s <= 1080) vs.setEncodingProfileLevel(MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+        val enc = DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs.build()).setEnableFallback(true).build()
         val ph = ProgressHolder()
         var jalan = true
         lateinit var t: Transformer
@@ -1363,6 +1030,7 @@ class MainActivity : Activity(), wa.Events {
                     cmpBar?.apply { isEnabled = true; progress = 0 }
                     bandingkan(0)
                     note(if (pratinjau) "Pratinjau siap. Buka tab Video, geser Periksa hasil, cubit untuk zoom." else "Video sudah HD $w x $h (${"%.1f".format(f.length() / 1048576.0)} MB). Periksa hasilnya, lalu kirim.")
+                    if (tab == 1) tampilTab()
                 }
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
                     jalan = false; sibuk = false; note("Gagal: ${e.message}")
@@ -1376,29 +1044,7 @@ class MainActivity : Activity(), wa.Events {
             }
         })
         note("Memproses video...")
-        t.start(Composition.Builder(seq).build(), f.absolutePath)
-    }
-
-    private fun exportFotoMusik(photo: File) {
-        sibuk = true
-        val item = MediaItem.Builder().setUri(Uri.fromFile(photo)).setImageDurationMs(durFoto * 1000L).build()
-        val fx = mutableListOf<Effect>(Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT))
-        fx.addAll(lirikFx(1080, 1920))
-        val main = EditedMediaItem.Builder(item).setEffects(Effects(listOf(), fx)).setFrameRate(30).build()
-        val seq = mutableListOf(EditedMediaItemSequence(listOf(main), false), EditedMediaItemSequence(listOf(musikItem()), true))
-        val f = File(cacheDir, "hd.mp4")
-        f.delete()
-        note("Membuat video dari foto, lagu, dan lirik...")
-        Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(c: Composition, r: ExportResult) {
-                    sibuk = false; out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = durFoto * 1_000_000L
-                    if (tab == 1) tampilTab()
-                    bandingkan(0)
-                    note("Video sudah jadi (${"%.1f".format(f.length() / 1048576.0)} MB). Periksa frame di tab Hasil, lalu kirim.")
-                }
-                override fun onError(c: Composition, r: ExportResult, e: ExportException) { sibuk = false; note("Gagal: ${e.message}") }
-            }).build().start(Composition.Builder(seq).build(), f.absolutePath)
+        t.start(Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false))).build(), f.absolutePath)
     }
 
     // ---------- pilih berkas ----------
@@ -1409,60 +1055,42 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onActivityResult(q: Int, r: Int, d: Intent?) {
         val u = d?.data ?: return
-        if (q == 2) { thread { setMusik(u, "", "", namaBerkas(u)) }; return }
-        if (q == 5) { ambilAudioVideo(u); return }
-        if (q == 4) {
-            try { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) {}
-            getSharedPreferences("pixora", Context.MODE_PRIVATE).edit().putString("pohon", u.toString()).apply()
-            note("Folder lagu disimpan. Mencari lirik...")
-            cariLirikOtomatis()
-            return
-        }
-        if (q == 3) {
-            thread {
-                try {
-                    val teks = bacaTeks(u)
-                    val l = Lirik.parse(teks)
-                    runOnUiThread {
-                        if (l.isEmpty()) note("File tidak berisi lirik bertanda waktu (.lrc)")
-                        else {
-                            cariGen++
-                            lirik = l; lirikSumber = "file .lrc"; lirikStatus = 2; lirikPerkiraan = false; lirikOn = true
-                            note("Lirik dimuat: ${l.size} baris"); tampilTab()
-                        }
-                    }
-                } catch (e: Throwable) { note("Gagal membaca lirik: ${e.message}") }
-            }
-            return
-        }
-        media = u; resetMusik()
-        isVideo = contentResolver.getType(u)?.startsWith("video") == true
+        if (q == 1) mulaiMedia(u, contentResolver.getType(u)?.startsWith("video") == true)
+    }
+
+    private fun mulaiMedia(u: Uri, video: Boolean) {
+        media = u; resetMedia()
+        isVideo = video
         resIdx = 1
         Toast.makeText(this, "Memuat...", Toast.LENGTH_SHORT).show()
-        thread { safe {
-            if (isVideo) {
-                val m = MediaMetadataRetriever()
-                m.setDataSource(this, u)
-                val w = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
-                val h = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
-                val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
-                durUs = (m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) * 1000
-                m.release()
-                if (rot == 90 || rot == 270) { vW = h; vH = w } else { vW = w; vH = h }
-                tPos = 0
-                val f0 = frameAt(u, 0)
-                videoFrame = f0
-                if (f0 != null) atur = Enhancer.otomatis(f0)
-                runOnUiThread { editor(); if (f0 != null) cmp?.set(f0, null) }
-            } else {
-                val o = muatFoto(u)
-                val k = min(1f, 1280f / max(o.width, o.height))
-                prevSrc = if (k < 1f) Bitmap.createScaledBitmap(o, (o.width * k).toInt(), (o.height * k).toInt(), true) else o
-                orig = o; prevAfter = null
-                atur = Enhancer.otomatis(prevSrc!!)
-                runOnUiThread { editor() }
+        thread {
+            try {
+                if (isVideo) {
+                    val m = MediaMetadataRetriever()
+                    m.setDataSource(this, u)
+                    val w = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+                    val h = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+                    val rot = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
+                    durUs = (m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) * 1000
+                    m.release()
+                    if (rot == 90 || rot == 270) { vW = h; vH = w } else { vW = w; vH = h }
+                    tPos = 0
+                    val f0 = frameAt(u, 0)
+                    videoFrame = f0
+                    if (f0 != null) atur = Enhancer.otomatis(f0)
+                    runOnUiThread { editor(); if (f0 != null) cmp?.set(f0, null) }
+                } else {
+                    val o = muatFoto(u)
+                    val k = min(1f, 1280f / max(o.width, o.height))
+                    prevSrc = if (k < 1f) Bitmap.createScaledBitmap(o, (o.width * k).toInt(), (o.height * k).toInt(), true) else o
+                    orig = o; prevAfter = null
+                    atur = Enhancer.otomatis(prevSrc!!)
+                    runOnUiThread { editor() }
+                }
+            } catch (e: Throwable) {
+                runOnUiThread { Toast.makeText(this, "Gagal memuat media: ${e.message ?: "berkas tidak bisa dibaca"}", Toast.LENGTH_LONG).show() }
             }
-        } }
+        }
     }
 
     private fun muatFoto(u: Uri): Bitmap {
@@ -1514,14 +1142,14 @@ class MainActivity : Activity(), wa.Events {
                     if (rot == 90 || rot == 270) { w = vh; h = vw } else { w = vw; h = vh }
                     secs = ((m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L) / 1000.0 + 0.5).toInt()
                     m.release()
-                    pic = frameAt(Uri.fromFile(f), 0)!!
+                    pic = frameAt(Uri.fromFile(f), 0) ?: throw IllegalStateException("Gagal membaca hasil video")
                 } else {
-                    pic = BitmapFactory.decodeFile(f.path)
+                    pic = BitmapFactory.decodeFile(f.path) ?: throw IllegalStateException("Gagal membaca hasil foto")
                     w = pic.width; h = pic.height
                 }
                 val t = ByteArrayOutputStream()
                 Bitmap.createScaledBitmap(pic, 128, max(1, 128 * pic.height / pic.width), true).compress(Bitmap.CompressFormat.JPEG, 70, t)
-                note("Mengirim ${"%.1f".format(f.length() / 1048576.0)} MB ke Status...")
+                note("Mengirim ${"%.1f".format(f.length() / 1048576.0)} MB ke Status. Jangan tutup Pixora dulu.")
                 Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs)
                 runOnUiThread { hasil(true, "Status terkirim") }
             } catch (e: Throwable) {
@@ -1554,13 +1182,27 @@ class MainActivity : Activity(), wa.Events {
 
     // ---------- WhatsApp ----------
     override fun code(s: String) = runOnUiThread { if (!linked && layar == 0) connectScreen() }
+
     override fun ready() = runOnUiThread {
+        terhubung = true
+        updatePill()
+        prefs.edit().putBoolean("tertaut", true).apply()
+        hentiLayanan()
         if (!linked) {
             linked = true
             if (layar == 2) getar(longArrayOf(0, 60, 80, 60))
-            home()
-        }
+            if (layar != 4 && layar != 5) home()
+        } else if (layar == 0 || layar == 1 || layar == 2) home()
     }
+
+    override fun loggedOut() = runOnUiThread {
+        linked = false; terhubung = false
+        prefs.edit().putBoolean("tertaut", false).apply()
+        thread { safe { Wa.start(filesDir.absolutePath, this) } }
+        if (layar == 4 || layar == 5) Toast.makeText(this, "Tautan WhatsApp terputus. Tautkan ulang setelah selesai.", Toast.LENGTH_LONG).show()
+        else connectScreen()
+    }
+
     override fun note(s: String) = runOnUiThread {
         if (!::info.isInitialized) return@runOnUiThread
         info.text = s

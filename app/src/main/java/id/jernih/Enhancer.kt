@@ -39,9 +39,9 @@ object Enhancer {
         }
         val b1 = kabur(y, bw, bh, rad)
         val b2 = if (p.detail > 0) kabur(y, bw, bh, rad * 6) else b1
-        val sh = p.tajam / 100f * 1.6f
-        val dt = p.detail / 100f * 0.9f
-        val ct = 1f + p.kontras / 100f * 0.35f
+        val sh = p.tajam / 100f * 2.0f
+        val dt = p.detail / 100f * 1.3f
+        val ct = 1f + p.kontras / 100f * 0.4f
         val sa = 1f + p.warna / 100f * 0.6f
         val core = 1.5f + 2f * p.noise / 100f
         for (i in a.indices) {
@@ -181,15 +181,15 @@ object Enhancer {
                 n++
             }
         }
-        if (n == 0) return Atur(55, 35, 25, 10, 10)
+        if (n == 0) return Atur(70, 50, 25, 15, 15)
         var acc = 0
         var med = 0
         for (i in hist.indices) { acc += hist[i]; if (acc >= n / 2) { med = i; break } }
         val sigma = (med / 0.6745f) / 4.47f
         val lapVar = (sq / n).toFloat()
         val gelap = (jum / n) < 80
-        val tajam = (85f - min(lapVar, 800f) / 800f * 45f).toInt()
+        val tajam = (92f - min(lapVar, 800f) / 800f * 37f).toInt()
         val noise = (sigma * 7f).coerceIn(10f, 70f).toInt() + if (gelap) 10 else 0
-        return Atur(tajam, 35, min(noise, 80), if (gelap) 20 else 12, 12)
+        return Atur(tajam, 55, min(noise, 80), if (gelap) 24 else 16, 16)
     }
 }
