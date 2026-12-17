@@ -130,6 +130,8 @@ class MainActivity : Activity(), wa.Events {
     private var barisPreset: LinearLayout? = null
     private var sbKej: SeekBar? = null
     private var kirimSetelah = false
+    private var prosesAktif = false
+    private var terlihat = true
     private var player: ExoPlayer? = null
     private var vEfek: JernihEffect? = null
     private var tickVideo: Runnable? = null
@@ -183,7 +185,9 @@ class MainActivity : Activity(), wa.Events {
         super.onDestroy()
     }
 
-    override fun onStop() { player?.pause(); super.onStop() }
+    override fun onStart() { super.onStart(); terlihat = true }
+
+    override fun onStop() { terlihat = false; player?.pause(); super.onStop() }
 
     override fun onBackPressed() {
         when (layar) {
@@ -621,7 +625,30 @@ class MainActivity : Activity(), wa.Events {
         if (on) window.addFlags(flag) else window.clearFlags(flag)
     }
 
+    private fun mulaiProses() {
+        try {
+            val i = Intent(this, ProsesService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            prosesAktif = true
+        } catch (e: Throwable) {}
+    }
+
+    private fun hentiProses() {
+        if (!prosesAktif) return
+        prosesAktif = false
+        // Dikirim sebagai perintah, bukan stopService, supaya tidak mendahului startForeground.
+        try { startService(Intent(this, ProsesService::class.java).setAction(ProsesService.SELESAI)) } catch (e: Throwable) {}
+    }
+
+    private fun kabari(judul: String, persen: Int, jalan: Boolean) {
+        try {
+            val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.notify(if (jalan) 6 else 10, ProsesService.notif(this, judul, persen, jalan))
+        } catch (e: Throwable) {}
+    }
+
     private fun batalEkspor() {
+        hentiProses()
         versi++
         try { trafo?.cancel() } catch (e: Throwable) {}
         trafo = null; sibuk = false; kirimSetelah = false; layarNyala(false)
@@ -1066,6 +1093,7 @@ class MainActivity : Activity(), wa.Events {
         val u = media ?: return
         sibuk = true
         layarNyala(true)
+        mulaiProses()
         // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
         player?.release(); player = null; vEfek = null
         if (layar == 4 && tab == 0) tampilTab()
@@ -1093,7 +1121,9 @@ class MainActivity : Activity(), wa.Events {
         var jalan = true
         fun beres() {
             jalan = false; sibuk = false; trafo = null; layarNyala(false)
-            if (layar == 4) { siapkanPemutar(); tampilTab() }
+            hentiProses()
+            if (!terlihat) kabari("Proses video selesai. Ketuk untuk membuka.", 0, false)
+            if (layar == 4) { siapkanPemutar(); tampilTab(); if (!terlihat) player?.pause() }
         }
         val t = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(enc)
@@ -1157,6 +1187,7 @@ class MainActivity : Activity(), wa.Events {
                 val st = t.getProgress(ph)
                 val persen = if (st == Transformer.PROGRESS_STATE_AVAILABLE) ph.progress else 0
                 if (st == Transformer.PROGRESS_STATE_AVAILABLE) note("Memproses video $persen%")
+                if (prosesAktif && !jejak.startsWith("$persen:")) kabari("Menjernihkan video $persen%", persen, true)
                 val kini = android.os.SystemClock.elapsedRealtime()
                 val baru = "$persen:${f.length()}"
                 if (baru != jejak) { jejak = baru; bergerak = kini }
