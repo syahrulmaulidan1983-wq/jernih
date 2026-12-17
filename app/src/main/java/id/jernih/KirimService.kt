@@ -14,6 +14,8 @@ import android.media.MediaMetadataRetriever
 import android.net.TrafficStats
 import android.os.Build
 import android.os.IBinder
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -99,7 +101,24 @@ class KirimService : Service() {
         val cap = i.getStringExtra("cap") ?: ""
         val video = i.getBooleanExtra("video", false)
         val batas = i.getIntExtra("batas", 0)
-        thread { jalankan(File(path), cap, video, batas); stopSelf() }
+        thread {
+            // CPU dan Wi-Fi dijaga tetap aktif supaya unggahan tidak berhenti saat layar mati.
+            val cpu = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pixora:kirim")
+            @Suppress("DEPRECATION")
+            val wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "pixora:kirim")
+            try {
+                cpu.acquire(20 * 60_000L); wifi.acquire()
+                jalankan(File(path), cap, video, batas)
+                if (!Kirim.aktif) {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } finally {
+                if (cpu.isHeld) cpu.release()
+                if (wifi.isHeld) wifi.release()
+                stopSelf(startId)
+            }
+        }
         return START_NOT_STICKY
     }
 
@@ -110,7 +129,6 @@ class KirimService : Service() {
 
     @Suppress("DEPRECATION")
     private fun selesai(ok: Boolean, pesan: String) {
-        stopForeground(true)
         try { nm.notify(9, notifHasil(ok, pesan)) } catch (e: Exception) {}
         getar(ok)
         Kirim.akhir(ok, pesan)
@@ -122,11 +140,9 @@ class KirimService : Service() {
             var w = 0; var h = 0; var secs = 0
             val pic: Bitmap
             if (video) {
-                lapor(1, "Memperbaiki susunan video...")
-                Faststart.perbaiki(f)
-                lapor(2, "Memeriksa video...")
-                val r = Periksa.video(f, batasMb)
-                if (!r.ok) throw IllegalStateException("Pemeriksaan video gagal: " + r.kritis.joinToString("; "))
+                // Susunan dan isi video sudah diperiksa setelah dijernihkan, tidak perlu diulang.
+                lapor(2, "Menyiapkan video...")
+                if (batasMb > 0 && f.length() > batasMb * 1048576L) throw IllegalStateException("File too large")
                 val m = MediaMetadataRetriever()
                 m.setDataSource(f.absolutePath)
                 val vw = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
@@ -171,6 +187,10 @@ class KirimService : Service() {
                 Wa.send(f.absolutePath, t.toByteArray(), cap, video, w, h, secs, prog)
             } finally { berjalan[0] = false; poller.interrupt() }
             selesai(true, "Statusmu sudah terkirim ke WhatsApp.")
+            // Tetap tersambung sebentar: HP penerima yang gagal membuka status akan meminta kunci ulang.
+            try { nm.notify(8, builder("kirim").setContentTitle("Menuntaskan pengiriman").setContentText("Biarkan internet aktif sebentar.").setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()) } catch (e: Exception) {}
+            var sisa = 60
+            while (sisa-- > 0 && !Kirim.aktif) { Wa.pastikan(); Thread.sleep(1000) }
         } catch (e: Throwable) {
             selesai(false, pesanGalat(e))
         }

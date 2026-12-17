@@ -124,6 +124,12 @@ class MainActivity : Activity(), wa.Events {
     private var cmpDurUs = 0L
     private var cmpBar: SeekBar? = null
     private var sibuk = false
+    private var trafo: Transformer? = null
+    private var versi = 0
+    private var presetIdx = 0
+    private var barisPreset: LinearLayout? = null
+    private var sbKej: SeekBar? = null
+    private var kirimSetelah = false
     private var player: ExoPlayer? = null
     private var vEfek: JernihEffect? = null
     private var tickVideo: Runnable? = null
@@ -171,6 +177,7 @@ class MainActivity : Activity(), wa.Events {
 
     override fun onDestroy() {
         Kirim.pendengar = null
+        batalEkspor()
         player?.release(); player = null
         anims.forEach { it.cancel() }; latar.forEach { it.cancel() }
         super.onDestroy()
@@ -256,6 +263,7 @@ class MainActivity : Activity(), wa.Events {
         isi.removeAllViews()
         cmp = null; cmpBar = null; pillTv = null
         for (i in sbs.indices) sbs[i] = null
+        sbKej = null; barisPreset = null
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
@@ -390,6 +398,7 @@ class MainActivity : Activity(), wa.Events {
         atur = a
         val v = intArrayOf(a.tajam, a.detail, a.noise, a.kontras, a.warna)
         for (i in 0..4) sbs[i]?.progress = v[i]
+        sbKej?.progress = ((a.tajam - 25) * 100 / 70).coerceIn(0, 100)
         atur = a
         if (isVideo) sinkronEfek()
     }
@@ -605,7 +614,26 @@ class MainActivity : Activity(), wa.Events {
 
     private fun resetMedia() { cmpFile = null; out = null; volAsli = 100; asliMute = false }
 
-    private fun kembali() { player?.release(); player = null; vEfek = null; resetMedia(); home() }
+    private fun kembali() { batalEkspor(); player?.release(); player = null; vEfek = null; resetMedia(); home() }
+
+    private fun layarNyala(on: Boolean) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
+    private fun batalEkspor() {
+        versi++
+        try { trafo?.cancel() } catch (e: Throwable) {}
+        trafo = null; sibuk = false; kirimSetelah = false; layarNyala(false)
+    }
+
+    /** Pengaturan berubah: hasil lama tidak boleh ikut terkirim. */
+    private fun usang() {
+        versi++
+        val ada = out != null
+        out = null; cmpFile = null; cmpBar?.isEnabled = false
+        if (ada && isVideo) note("Pengaturan berubah. Video akan dijernihkan ulang sebelum dikirim.")
+    }
 
     // ---------- galeri di dalam Pixora ----------
     private var gridAdapter: GaleriAdapter? = null
@@ -683,6 +711,7 @@ class MainActivity : Activity(), wa.Events {
     // ---------- editor ----------
     private fun editor() {
         layar = 4
+        presetIdx = 0
         screen(if (isVideo) "Jernihkan video" else "Jernihkan foto", scroll = false, withInfo = false, back = true)
         out = null; cmpFile = null; gen++; tab = 0; autoAtur = atur
         val cv = ZoomCompareView(this)
@@ -739,6 +768,7 @@ class MainActivity : Activity(), wa.Events {
     private fun ubah(a: Atur) { atur = a; if (isVideo) sinkronEfek() }
 
     private fun sinkronEfek() {
+        usang()
         val a = atur
         vEfek?.let { it.tajam = a.tajam / 100f * 2.0f; it.noise = a.noise / 100f; it.kontras = a.kontras / 100f * 0.4f; it.warna = a.warna / 100f * 0.6f; it.detail = a.detail / 100f * 1.3f }
         segarkanVideo()
@@ -746,11 +776,21 @@ class MainActivity : Activity(), wa.Events {
 
     private fun segarkanVideo() {
         val p = player ?: return
-        if (!p.isPlaying) p.seekTo(p.currentPosition)
+        if (!p.isPlaying && !menungguSegar) {
+            // Dibatasi supaya menggeser slider tidak membuat pemutar macet.
+            menungguSegar = true
+            pewaktu.postDelayed({ menungguSegar = false; player?.let { if (!it.isPlaying) it.seekTo(it.currentPosition) } }, 120)
+        }
+    }
+    private var menungguSegar = false
+
+    private fun ukuranVideo(): Pair<Int, Int> {
+        val k = (if (resIdx == 0) 720f else 1080f) / max(1, min(vW, vH))
+        return Pair((vW * k).toInt() / 2 * 2, (vH * k).toInt() / 2 * 2)
     }
 
     private fun bitrateUntuk(durS: Double): Int {
-        val dasar = when (resIdx) { 0 -> 6_000_000; 1 -> 12_000_000; else -> 40_000_000 }
+        val dasar = when (resIdx) { 0 -> 4_000_000; else -> 8_000_000 }
         val mb = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
         if (mb == 0) return dasar
         val muat = mb * 1024.0 * 1024.0 * 8 * 0.92 / max(durS, 1.0) - 128_000
@@ -783,7 +823,9 @@ class MainActivity : Activity(), wa.Events {
         vEfek = ef
         val p = ExoPlayer.Builder(this).build()
         p.setMediaItem(MediaItem.fromUri(media!!))
-        p.setVideoEffects(listOf<Effect>(ef))
+        // Pratinjau diproses pada resolusi yang sama dengan hasil supaya tampilannya sama.
+        val (pw, ph) = ukuranVideo()
+        p.setVideoEffects(listOf<Effect>(Presentation.createForWidthAndHeight(pw, ph, Presentation.LAYOUT_SCALE_TO_FIT), ef))
         p.repeatMode = Player.REPEAT_MODE_ONE
         p.volume = if (asliMute) 0f else volAsli / 100f
         p.prepare()
@@ -850,49 +892,60 @@ class MainActivity : Activity(), wa.Events {
     private fun dariKejernihan(v: Int) = Atur(25 + v * 70 / 100, v * 70 / 100, 15 + v * 25 / 100, v * 28 / 100, v * 25 / 100)
 
     private fun tabAlat(col: LinearLayout) {
-        chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), 0, col) { i ->
+        barisPreset = chips(listOf("Otomatis", "Jernih", "Potret", "Teks", "Malam"), presetIdx, col) { i ->
+            presetIdx = i
             setAtur(if (i == 0) autoAtur else preset[i - 1])
             if (!isVideo) refreshPreview()
         }
         val stop = { if (!isVideo) refreshPreview() }
-        slider(col, "Kejernihan", ((atur.tajam - 25) * 100 / 70).coerceIn(0, 100), onVal = { v ->
+        sbKej = slider(col, "Kejernihan", ((atur.tajam - 25) * 100 / 70).coerceIn(0, 100), onVal = { v ->
             val a = dariKejernihan(v)
             val vals = intArrayOf(a.tajam, a.detail, a.noise, a.kontras, a.warna)
             for (i in 0..4) sbs[i]?.progress = vals[i]
             atur = a
+            if (sbKej?.isPressed == true) lepasPreset()
             if (isVideo) sinkronEfek()
         }, onStop = stop)
-        sbs[0] = slider(col, "Pertajam", atur.tajam, onVal = { ubah(atur.copy(tajam = it)) }, onStop = stop)
-        sbs[1] = slider(col, "Detail halus", atur.detail, onVal = { ubah(atur.copy(detail = it)) }, onStop = stop)
-        sbs[2] = slider(col, "Kurangi noise", atur.noise, onVal = { ubah(atur.copy(noise = it)) }, onStop = stop)
-        sbs[3] = slider(col, "Kontras", atur.kontras, onVal = { ubah(atur.copy(kontras = it)) }, onStop = stop)
-        sbs[4] = slider(col, "Warna hidup", atur.warna, onVal = { ubah(atur.copy(warna = it)) }, onStop = stop)
+        sbs[0] = slider(col, "Pertajam", atur.tajam, onVal = { if (atur.tajam != it) { lepasPreset(); ubah(atur.copy(tajam = it)) } }, onStop = stop)
+        sbs[1] = slider(col, "Detail halus", atur.detail, onVal = { if (atur.detail != it) { lepasPreset(); ubah(atur.copy(detail = it)) } }, onStop = stop)
+        sbs[2] = slider(col, "Kurangi noise", atur.noise, onVal = { if (atur.noise != it) { lepasPreset(); ubah(atur.copy(noise = it)) } }, onStop = stop)
+        sbs[3] = slider(col, "Kontras", atur.kontras, onVal = { if (atur.kontras != it) { lepasPreset(); ubah(atur.copy(kontras = it)) } }, onStop = stop)
+        sbs[4] = slider(col, "Warna hidup", atur.warna, onVal = { if (atur.warna != it) { lepasPreset(); ubah(atur.copy(warna = it)) } }, onStop = stop)
+    }
+
+    private fun lepasPreset() {
+        if (presetIdx < 0) return
+        presetIdx = -1
+        val row = barisPreset ?: return
+        for (i in 0 until row.childCount) (row.getChildAt(i) as? Button)?.let { it.setTextColor(gelap); it.background = bulat(Color.parseColor("#D9FFFFFF"), 22, Color.parseColor("#C5D7F2")) }
     }
 
     private fun tabHasil(col: LinearLayout) {
         if (isVideo) {
             text("Suara asli video", 14f, gelap, col).gravity = Gravity.START
-            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col) { asliMute = it == 1; player?.volume = if (asliMute) 0f else volAsli / 100f }
-            slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it; if (!asliMute) player?.volume = it / 100f })
+            chips(listOf("Nyala", "Mati"), if (asliMute) 1 else 0, col) { asliMute = it == 1; usang(); player?.volume = if (asliMute) 0f else volAsli / 100f }
+            slider(col, "Volume suara asli", volAsli, onVal = { volAsli = it; usang(); if (!asliMute) player?.volume = it / 100f })
         }
         text("Resolusi hasil", 14f, gelap, col).gravity = Gravity.START
         val ket = text("", 13f, redup, col)
         ket.gravity = Gravity.START
         fun ukuran() {
             if (isVideo) {
-                val s = when (resIdx) { 0 -> 720; 1 -> 1080; else -> 2160 }
-                val k = s.toFloat() / min(vW, vH)
-                ket.text = "Hasil sekitar ${(vW * k).toInt() / 2 * 2} x ${(vH * k).toInt() / 2 * 2}. Asli $vW x $vH. Perkiraan ukuran ${perkiraanMb()} MB."
+                val (hw, hh) = ukuranVideo()
+                ket.text = "Hasil sekitar $hw x $hh. Asli $vW x $vH. Perkiraan ukuran ${perkiraanMb()} MB."
             } else {
                 val o = orig!!
                 val (w, h) = targetFoto()
                 ket.text = "Hasil $w x $h piksel. Asli ${o.width} x ${o.height}."
             }
         }
-        chips(if (isVideo) listOf("720p", "1080p", "4K") else listOf("Asli", "2x", "4x"), resIdx, col) { resIdx = it; ukuran() }
+        chips(if (isVideo) listOf("720p (disarankan)", "1080p") else listOf("Asli", "2x", "4x"), resIdx, col) {
+            resIdx = it; usang(); ukuran()
+            if (isVideo && !sibuk) siapkanPemutar()
+        }
         if (isVideo) {
             text("Batas ukuran file", 14f, gelap, col).gravity = Gravity.START
-            chips(listOf("16 MB", "32 MB", "Bebas"), batasIdx, col) { batasIdx = it; ukuran() }
+            chips(listOf("16 MB", "32 MB", "Bebas"), batasIdx, col) { batasIdx = it; usang(); ukuran() }
         }
         ukuran()
         if (isVideo) {
@@ -921,7 +974,11 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun kirimDialog() {
-        if (out == null) { note(if (isVideo) "Tekan Jernihkan video dulu" else "Tekan Terapkan HD dulu"); return }
+        if (sibuk) { note("Tunggu, masih memproses..."); return }
+        if (out == null) {
+            if (isVideo) { kirimSetelah = true; faktorBr = 1.0; exportVideo(0, 60000, false) } else note("Tekan Terapkan HD dulu")
+            return
+        }
         val et = EditText(this).apply { hint = "Keterangan (boleh kosong)"; setPadding(d(20), d(12), d(20), d(12)) }
         AlertDialog.Builder(this).setTitle("Kirim ke Status").setView(et)
             .setPositiveButton("Kirim") { _, _ -> send(et.text.toString()) }
@@ -939,6 +996,7 @@ class MainActivity : Activity(), wa.Events {
 
     private fun refreshPreview() {
         val src = prevSrc ?: return
+        out = null
         val g = ++gen
         val a = atur
         note("Menghitung pratinjau...")
@@ -1003,16 +1061,17 @@ class MainActivity : Activity(), wa.Events {
         return listOf<AudioProcessor>(p)
     }
 
-    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0) {
+    private fun exportVideo(startUs: Long, lenMs: Long, pratinjau: Boolean, ulang: Int = 0, cadangan: Boolean = false) {
         if (sibuk) return
         val u = media ?: return
         sibuk = true
-        player?.pause()
+        layarNyala(true)
+        // Pemutar dilepas dulu: decoder dan GPU yang dipakai berbarengan membuat proses macet.
+        player?.release(); player = null; vEfek = null
+        if (layar == 4 && tab == 0) tampilTab()
+        val versiAwal = versi
         val mbBatas = when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 }
-        val s = when (resIdx) { 0 -> 720; 1 -> 1080; else -> 2160 }
-        val k = s.toFloat() / min(vW, vH)
-        val w = (vW * k).toInt() / 2 * 2
-        val h = (vH * k).toInt() / 2 * 2
+        val (w, h) = ukuranVideo()
         val br = bitrateUntuk(min(60.0, max(1.0, durUs / 1e6)))
         val klip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(startUs / 1000).setEndPositionMs(startUs / 1000 + lenMs).build()
@@ -1028,57 +1087,98 @@ class MainActivity : Activity(), wa.Events {
         val f = File(cacheDir, if (pratinjau) "pv.mp4" else "hd.mp4")
         f.delete()
         val vs = VideoEncoderSettings.Builder().setBitrate(br).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-        if (s <= 1080) vs.setEncodingProfileLevel(MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
+            .setEncodingProfileLevel(MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCLevel41)
         val enc = DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(vs.build()).setEnableFallback(true).build()
         val ph = ProgressHolder()
         var jalan = true
-        lateinit var t: Transformer
-        t = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+        fun beres() {
+            jalan = false; sibuk = false; trafo = null; layarNyala(false)
+            if (layar == 4) { siapkanPemutar(); tampilTab() }
+        }
+        val t = Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(enc)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(c: Composition, r: ExportResult) {
-                    jalan = false; sibuk = false
+                    jalan = false; trafo = null
                     if (!pratinjau && mbBatas > 0 && ulang < 2 && f.length() > mbBatas * 1048576L * 0.95) {
                         faktorBr *= mbBatas * 1048576.0 * 0.88 / f.length()
                         note("Video melebihi batas $mbBatas MB. Mengecilkan otomatis...")
-                        exportVideo(startUs, lenMs, false, ulang + 1)
+                        sibuk = false
+                        exportVideo(startUs, lenMs, false, ulang + 1, cadangan)
                         return
                     }
-                    if (pratinjau) { cmpFile = f; cmpOffsetUs = startUs; cmpDurUs = min(3_000_000L, max(durUs - startUs, 1L)) }
-                    else { out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs) }
-                    cmpBar?.apply { isEnabled = true; progress = 0 }
                     if (pratinjau) {
+                        cmpFile = f; cmpOffsetUs = startUs; cmpDurUs = min(3_000_000L, max(durUs - startUs, 1L))
+                        beres()
+                        cmpBar?.apply { isEnabled = true; progress = 0 }
                         bandingkan(0)
                         note("Pratinjau siap. Buka tab Video, geser Periksa hasil, cubit untuk zoom.")
-                    } else {
-                        note("Memeriksa hasil video dengan teliti...")
-                        thread {
-                            Faststart.perbaiki(f)
-                            val rp = Periksa.video(f, mbBatas)
-                            runOnUiThread {
+                        return
+                    }
+                    note("Memeriksa hasil video...")
+                    thread {
+                        Faststart.perbaiki(f)
+                        val rp = Periksa.video(f, mbBatas)
+                        runOnUiThread {
+                            if (media != u) return@runOnUiThread
+                            val lanjutKirim = kirimSetelah
+                            kirimSetelah = false
+                            beres()
+                            if (versi != versiAwal) note("Pengaturan berubah saat memproses. Tekan Jernihkan video lagi.")
+                            else if (!rp.ok) note("Pemeriksaan gagal: ${rp.kritis.joinToString("; ")}. Jernihkan ulang dengan pengaturan lain.")
+                            else {
+                                out = f; cmpFile = f; cmpOffsetUs = 0; cmpDurUs = min(60_000_000L, durUs)
+                                cmpBar?.apply { isEnabled = true; progress = 0 }
                                 bandingkan(0)
-                                if (!rp.ok) {
-                                    out = null
-                                    note("Pemeriksaan gagal: ${rp.kritis.joinToString("; ")}. Jernihkan ulang dengan pengaturan lain.")
-                                } else note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                note("Video siap: ${rp.ringkas}." + if (rp.peringatan.isNotEmpty()) " Catatan: ${rp.peringatan.joinToString("; ")}." else " Semua pemeriksaan lolos.")
+                                if (lanjutKirim) kirimDialog()
                             }
                         }
                     }
-                    if (tab == 1) tampilTab()
                 }
                 override fun onError(c: Composition, r: ExportResult, e: ExportException) {
-                    jalan = false; sibuk = false; note("Gagal: ${e.message}")
+                    jalan = false; trafo = null; sibuk = false
+                    if (!cadangan) {
+                        note("Proses gagal, mencoba cara lain...")
+                        resIdx = 0
+                        exportVideo(startUs, lenMs, pratinjau, ulang, true)
+                    } else { kirimSetelah = false; beres(); note("Gagal: ${e.message}") }
                 }
             }).build()
+        trafo = t
+        val komposisi = Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false)))
+            .setHdrMode(if (cadangan) Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_MEDIACODEC else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        var jejak = ""
+        var bergerak = android.os.SystemClock.elapsedRealtime()
         pewaktu.post(object : Runnable {
             override fun run() {
-                if (!jalan) return
-                if (t.getProgress(ph) != Transformer.PROGRESS_STATE_NOT_STARTED) note("Memproses video ${ph.progress}%")
+                if (!jalan || trafo !== t) return
+                val st = t.getProgress(ph)
+                val persen = if (st == Transformer.PROGRESS_STATE_AVAILABLE) ph.progress else 0
+                if (st == Transformer.PROGRESS_STATE_AVAILABLE) note("Memproses video $persen%")
+                val kini = android.os.SystemClock.elapsedRealtime()
+                val baru = "$persen:${f.length()}"
+                if (baru != jejak) { jejak = baru; bergerak = kini }
+                // Macet 45 detik: batalkan dan ulangi otomatis, tidak perlu ditekan berkali-kali.
+                if (kini - bergerak > 45_000) {
+                    jalan = false
+                    try { t.cancel() } catch (e: Throwable) {}
+                    trafo = null; sibuk = false
+                    if (!cadangan) {
+                        note("Proses macet, mengulang otomatis di 720p...")
+                        resIdx = 0
+                        exportVideo(startUs, lenMs, pratinjau, ulang, true)
+                    } else { kirimSetelah = false; beres(); note("Proses video macet di HP ini. Tutup aplikasi lain lalu coba lagi.") }
+                    return
+                }
                 pewaktu.postDelayed(this, 500)
             }
         })
         note("Memproses video...")
-        t.start(Composition.Builder(listOf(EditedMediaItemSequence(listOf(main), false))).build(), f.absolutePath)
+        try { t.start(komposisi, f.absolutePath) } catch (e: Throwable) {
+            kirimSetelah = false; beres(); note("Gagal: ${e.message}")
+        }
     }
 
     // ---------- pilih berkas ----------
@@ -1093,9 +1193,10 @@ class MainActivity : Activity(), wa.Events {
     }
 
     private fun mulaiMedia(u: Uri, video: Boolean) {
+        batalEkspor()
         media = u; resetMedia()
         isVideo = video
-        resIdx = 1
+        resIdx = if (video) 0 else 1
         Toast.makeText(this, "Memuat...", Toast.LENGTH_SHORT).show()
         thread {
             try {
@@ -1199,9 +1300,12 @@ class MainActivity : Activity(), wa.Events {
         if (Kirim.aktif) { note("Masih mengirim status sebelumnya. Tunggu sampai selesai."); return }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21)
+        // Disalin ke file terpisah supaya tidak tertimpa bila video dijernihkan lagi saat mengunggah.
+        val salinan = File(cacheDir, "kirim.${f.extension}")
+        try { f.copyTo(salinan, overwrite = true) } catch (e: Throwable) { note("Gagal menyiapkan file: ${e.message}"); return }
         val batas = if (isVideo) when (batasIdx) { 0 -> 16; 1 -> 32; else -> 0 } else 0
         val i = Intent(this, KirimService::class.java)
-            .putExtra("path", f.absolutePath).putExtra("cap", cap).putExtra("video", f.extension == "mp4").putExtra("batas", batas)
+            .putExtra("path", salinan.absolutePath).putExtra("cap", cap).putExtra("video", f.extension == "mp4").putExtra("batas", batas)
         Kirim.pendengar = { runOnUiThread { tampilProgres() } }
         Kirim.mulai()
         try {
