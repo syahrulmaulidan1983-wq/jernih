@@ -52,6 +52,8 @@ object Periksa {
             }
             m.release()
         } catch (e: Exception) { kritis.add("Video tidak bisa dibuka untuk diperiksa") }
+        if (!Faststart.bentukMp4(f)) kritis.add("Wadah file bukan MP4 yang lengkap (misalnya MKV atau WebM)")
+        if (durMs > 61_000) kritis.add("Durasi ${durMs / 1000} detik melebihi 60 detik untuk Status")
         if (!Faststart.moovDiDepan(f)) warn.add("Data pemutaran belum di depan file")
         val mb = f.length() / 1048576.0
         if (batasMb > 0 && f.length() > batasMb * 1048576L) kritis.add("Ukuran ${"%.1f".format(mb)} MB melebihi batas $batasMb MB")

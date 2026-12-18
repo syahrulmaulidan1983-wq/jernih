@@ -1,6 +1,7 @@
 package wa
 
 import (
+	"encoding/json"
 	"context"
 	"database/sql"
 	"errors"
@@ -362,4 +363,45 @@ func DiHPSendiri() bool {
 	rmu.Lock()
 	defer rmu.Unlock()
 	return rSendiri
+}
+
+// PrivasiStatus membaca pengaturan privasi status di WhatsApp (kontak, kecuali, atau hanya dengan) dalam bentuk JSON.
+func PrivasiStatus() (string, error) {
+	mu.Lock()
+	c := cli
+	mu.Unlock()
+	if c == nil || c.Store.ID == nil {
+		return "", errors.New("WhatsApp belum tersambung")
+	}
+	priv, err := c.GetStatusPrivacy(bg)
+	if err != nil {
+		return "", err
+	}
+	kontak, _ := c.Store.Contacts.GetAllContacts(bg)
+	tipe := "contacts"
+	daftar := []string{}
+	if len(priv) > 0 {
+		tipe = string(priv[0].Type)
+		for i, j := range priv[0].List {
+			if i >= 60 {
+				break
+			}
+			nama := j.User
+			if ci, ok := kontak[j.ToNonAD()]; ok {
+				if ci.FullName != "" {
+					nama = ci.FullName
+				} else if ci.PushName != "" {
+					nama = ci.PushName
+				}
+			}
+			daftar = append(daftar, nama)
+		}
+	}
+	out := struct {
+		Tipe   string   `json:"tipe"`
+		Daftar []string `json:"daftar"`
+		Kontak int      `json:"kontak"`
+	}{tipe, daftar, len(kontak)}
+	b, err := json.Marshal(out)
+	return string(b), err
 }

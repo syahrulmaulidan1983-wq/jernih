@@ -71,6 +71,13 @@ object Faststart {
         if (fr == null) null else d
     } catch (e: Exception) { null }
 
+    fun bentukMp4(f: File): Boolean = try {
+        RandomAccessFile(f, "r").use { r ->
+            val k = daftar(r)
+            k.any { it.tipe == "ftyp" } && k.any { it.tipe == "moov" } && k.any { it.tipe == "mdat" || it.tipe == "moof" }
+        }
+    } catch (e: Exception) { false }
+
     fun moovDiDepan(f: File): Boolean = try {
         RandomAccessFile(f, "r").use { r ->
             val k = daftar(r)
