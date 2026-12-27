@@ -1,0 +1,7 @@
+0 berat OK: asal=7408583 hasil=2088642 video/avc 1280x720 fps=60.0 trekSuara=1 detik=74 mbps=4.18
+1 v90 OK: asal=4771188 hasil=2015844 video/avc 1280x720 fps=90.0 trekSuara=1 detik=64 mbps=5.38
+2 v120 OK: asal=5447038 hasil=2404250 video/avc 1280x720 fps=120.0 trekSuara=1 detik=85 mbps=6.41
+3 tegak OK: asal=5898729 hasil=1212388 video/avc 1280x720 fps=30.0 trekSuara=1 detik=30 mbps=3.23
+4 ringan OK: asal=1464415 hasil=1594399 video/avc 1280x720 fps=60.0 trekSuara=1 detik=44 mbps=4.25
+5 berat OK: asal=7408583 hasil=2088642 video/avc 1280x720 fps=60.0 trekSuara=1 detik=74 mbps=4.18
+6 ringan OK: asal=1464415 hasil=1594399 video/avc 1280x720 fps=60.0 trekSuara=1 detik=43 mbps=4.25

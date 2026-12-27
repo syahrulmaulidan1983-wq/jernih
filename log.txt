@@ -1,0 +1,8 @@
+--------- beginning of system
+--------- beginning of main
+12-27 06:39:19.198  5943  5958 E POTRET  : 3 tegak OK: asal=5898729 hasil=1212388 video/avc 1280x720 fps=30.0 trekSuara=1 detik=30 mbps=3.23
+12-27 06:40:10.759  5943  5958 E POTRET  : 4 ringan OK: asal=1464415 hasil=1594399 video/avc 1280x720 fps=60.0 trekSuara=1 detik=44 mbps=4.25
+12-27 06:41:32.297  5943  5958 E POTRET  : 5 berat OK: asal=7408583 hasil=2088642 video/avc 1280x720 fps=60.0 trekSuara=1 detik=74 mbps=4.18
+12-27 06:42:22.880  5943  5958 E POTRET  : 6 ringan OK: asal=1464415 hasil=1594399 video/avc 1280x720 fps=60.0 trekSuara=1 detik=43 mbps=4.25
+12-27 06:42:23.172  5943  5958 I TestRunner: finished: ekspor(id.jernih.UjiEncode)
+12-27 06:42:23.535  5943  5958 I TestRunner: run finished: 1 tests, 0 failed, 0 ignored

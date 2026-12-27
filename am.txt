@@ -1,0 +1,13 @@
+
+id.jernih.PotretLayar:.
+
+Time: 143.464
+
+OK (1 test)
+
+
+instrumentation:com.android.emulator.smoketests/android.support.test.runner.AndroidJUnitRunner (target=com.android.emulator.smoketests)
+instrumentation:com.android.smoketest.tests/com.android.smoketest.SmokeTestRunner (target=com.android.smoketest)
+instrumentation:com.example.android.apis/.app.LocalSampleInstrumentation (target=com.example.android.apis)
+instrumentation:id.jernih.test/androidx.test.runner.AndroidJUnitRunner (target=id.jernih)
+instrumentation:org.chromium.webview_shell/.WebViewLayoutTestRunner (target=org.chromium.webview_shell)
